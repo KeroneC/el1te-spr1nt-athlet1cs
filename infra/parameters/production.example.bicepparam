@@ -19,7 +19,8 @@ param cspMode = 'enforce'
 param browserAnalyticsEnabled = true
 param homeAllAmericanShowcaseEnabled = false
 param allAmericansArchiveEnabled = false
-param publicIndexingEnabled = false
+// Public production launched; demo and base-template defaults remain noindex.
+param publicIndexingEnabled = true
 
 param mediaSoftDeleteRetentionDays = 30
 param mediaPreviousVersionRetentionDays = 90

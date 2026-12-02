@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Oswald } from "next/font/google";
 import { robotsForEnvironment } from "@/lib/public/deployment";
+import { LOCAL_CLUB_DESCRIPTION } from "@/lib/public/local-search";
 import "./globals.css";
 
 const inter = Inter({
@@ -21,7 +22,8 @@ export const metadata: Metadata = {
     default: "El1te Spr1nt Athlet1cs",
     template: "%s | El1te Spr1nt Athlet1cs"
   },
-  description: "Youth track and field training, competition, and community.",
+  description: LOCAL_CLUB_DESCRIPTION,
+  verification: { google: "8gx5AH6taOHLNNHK0RxBL8JRAxsHXG09MSGnNU2OT7g" },
   robots: robotsForEnvironment(process.env.DEPLOYMENT_ENVIRONMENT, process.env.PUBLIC_INDEXING_ENABLED),
   // Next resolves ./ against the active route, so every page receives its own
   // canonical URL instead of inheriting the homepage URL.

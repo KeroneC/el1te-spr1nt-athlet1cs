@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
+import type { Metadata } from "next";
+import { LOCAL_CLUB_DESCRIPTION, PRACTICE_LOCATION_COPY, clubStructuredData } from "@/lib/public/local-search";
 import { ArrowRight, Medal, Timer, Users } from "lucide-react";
 import Link from "next/link";
 import { SponsorLogoTile } from "@/components/public/sponsor-logo-tile";
@@ -12,6 +14,18 @@ import { isEnabledSetting } from "@/lib/runtime-config";
 
 // The hero review flag is supplied by each deployed environment at request time.
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Youth Track & Field in Pittsburgh",
+  description: LOCAL_CLUB_DESCRIPTION,
+  openGraph: {
+    title: "Youth Track & Field in Pittsburgh | El1te Spr1nt Athlet1cs",
+    description: LOCAL_CLUB_DESCRIPTION,
+    url: "/",
+    siteName: BRAND.name,
+    images: [{ url: BRAND.logoWhite, width: 1024, height: 1024 }]
+  }
+};
 
 export default async function HomePage() {
   const showcaseEnabled = isEnabledSetting(process.env.HOME_ALL_AMERICAN_SHOWCASE_ENABLED);
@@ -30,6 +44,7 @@ export default async function HomePage() {
   const albums = galleryResult.status === "fulfilled" ? galleryResult.value.items : [];
 
   return <>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(clubStructuredData).replace(/</g, "\\u003c") }} />
     <section className={`home-hero${showcaseEnabled ? " home-hero-showcase" : ""}`}>
       <div className="site-container hero-content">
         <div className="hero-brand-column">
@@ -51,6 +66,14 @@ export default async function HomePage() {
         {showcaseEnabled && <HomeAllAmericanShowcase archiveEnabled={archiveEnabled} />}
       </div>
     </section>
+
+    <section className="content-section local-club-intro"><div className="site-container narrow">
+      <p className="eyebrow">Greater Pittsburgh · Ages 7–18</p>
+      <h1>Youth Track &amp; Field in Pittsburgh</h1>
+      <p className="section-intro">El1te Spr1nt Athlet1cs helps young athletes build running skills, confidence, and team spirit through track and field training and competition.</p>
+      <p>{PRACTICE_LOCATION_COPY}</p>
+      <div className="button-row"><Link className="button button-primary" href="/registration">Register an athlete<ArrowRight size={18} aria-hidden="true" /></Link><Link className="text-link" href="/programs">Explore our programs</Link></div>
+    </div></section>
 
     <section className="achievement-band"><div className="site-container achievement-layout"><div className="achievement-image"><picture><source srcSet="/images/team/meet-community-480.webp 480w, /images/team/meet-community-960.webp 960w, /images/team/meet-community-1600.webp 1600w" sizes="(max-width: 768px) 100vw, 50vw" type="image/webp" /><img src="/images/team/meet-community-960.webp" alt="An El1te athlete smiling with two club supporters at a track meet" width="960" height="640" loading="lazy" decoding="async" /></picture></div><div className="achievement-copy"><p className="eyebrow">Earned together</p><h2>Confidence built at the track</h2><p>Every practice, race, and finish line is a chance for young athletes to grow in discipline, teamwork, and belief.</p><Link className="text-link" href="/about">Our mission<ArrowRight size={17} aria-hidden="true" /></Link></div></div></section>
 

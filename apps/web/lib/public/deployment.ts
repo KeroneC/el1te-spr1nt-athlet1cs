@@ -10,7 +10,7 @@ export function publicIndexingEnabled(environment: string | undefined, configure
 export function preventIndexing(host: string | null, pathname: string, environment?: string, configured?: string) {
   return !publicIndexingEnabled(environment, configured) ||
     host?.split(":", 1)[0].toLowerCase() !== "www.el1tespr1ntathlet1cs.org" ||
-    /^\/(?:admin|api|shop\/order-(?:status|confirmation))(?:\/|$)/i.test(pathname);
+    /^\/(?:admin|api|shop\/(?:checkout|order-(?:status|confirmation)))(?:\/|$)/i.test(pathname);
 }
 
 export function robotsForEnvironment(environment: string | undefined, configured?: string): Metadata["robots"] {

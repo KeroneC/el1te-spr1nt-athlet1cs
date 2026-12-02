@@ -41,7 +41,7 @@ describe("Phase 8 public CMS helpers", () => {
   it("only permits indexing canonical public pages after launch", () => {
     const host = "www.el1tespr1ntathlet1cs.org";
     expect(preventIndexing(host, "/registration", "production", "true")).toBe(false);
-    for (const path of ["/admin", "/admin/login", "/api/public/registration", "/shop/order-status", "/shop/order-confirmation"])
+    for (const path of ["/admin", "/admin/login", "/api/public/registration", "/shop/checkout", "/shop/order-status", "/shop/order-confirmation"])
       expect(preventIndexing(host, path, "production", "true")).toBe(true);
     expect(preventIndexing("private.azurewebsites.net", "/registration", "production", "true")).toBe(true);
     expect(preventIndexing(host, "/registration", "production", "false")).toBe(true);

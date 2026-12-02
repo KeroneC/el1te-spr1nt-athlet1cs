@@ -41,7 +41,7 @@ describe("starting line when applications cannot be submitted", () => {
     expect(html).toContain(text);
     expect(html).toContain('<time dateTime="2027-02-07">Sunday, February 7, 2027</time>');
     expect(html).not.toContain("late January or early February");
-    expect(html).toContain("West Allegheny High School and Robert Morris University (RMU)");
+    expect(html).toContain("Robert Morris University (RMU) facilities on Neville Island");
     expect(html).toContain("During peak season, practices are usually 6–8 p.m. Days and times may vary.");
     expect(html).not.toMatch(/skip practices|before or after meets/i);
     expect(html).toContain("<dt>Tuition</dt>");

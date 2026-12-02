@@ -31,7 +31,7 @@ describe("registration staff workspace", () => {
     expect(markup).toContain("Published date for 2027: Sunday, February 7, 2027.");
     expect(markup).toContain("Required before opening.");
     expect(markup).not.toContain('name="ageGroups"');
-    expect(markup).toContain("West Allegheny High School and Robert Morris University (RMU)");
+    expect(markup).toContain("Robert Morris University (RMU) facilities on Neville Island");
     expect(markup).toContain("usually 6–8 p.m.");
     expect(markup).toContain("Tuition");
     expect(markup).toContain("We’ll share tuition details when we follow up with your family.");
