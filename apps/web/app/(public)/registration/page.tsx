@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PRACTICE_LOCATION_COPY } from "@/lib/public/local-search";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { getRegistrationSeason } from "@/lib/public/registration";
@@ -13,8 +14,8 @@ import line from "@/components/public/starting-line.module.css";
 import styles from "@/components/public/registration.module.css";
 
 export const metadata: Metadata = {
-  title: "Registration Hub",
-  description: "Review registration information, required forms, and next steps for El1te Spr1nt Athlet1cs.",
+  title: "Pittsburgh Youth Track Registration",
+  description: "Register for El1te Spr1nt Athlet1cs youth track and field in Greater Pittsburgh. For ages 7–18; review season details and practice locations.",
   referrer: "no-referrer"
 };
 
@@ -54,6 +55,7 @@ export default async function RegistrationPage({ searchParams }: { searchParams:
         </div>
       </section>}
     <aside aria-label="Registration resources" className={styles.resources}>
+      <div className="site-container"><p>{PRACTICE_LOCATION_COPY}</p></div>
       {show2027Details && <div className="site-container">
         <p className={styles.practiceNotice}><strong>First indoor practice:</strong>{" "}
           <time dateTime={registration2027FirstPracticeDate}>{registrationDate(registration2027FirstPracticeDate, true)}</time>

@@ -3,7 +3,7 @@
 export const registration2027FirstPracticeDate = "2027-02-07";
 
 export const registration2027Copy = Object.freeze({
-  practiceLocation: "We usually practice at West Allegheny High School and Robert Morris University (RMU) facilities. Locations may vary, and we may use other sites this season.",
+  practiceLocation: "We primarily practice at Robert Morris University (RMU) facilities on Neville Island. Locations vary by season and session; confirm your assigned location with the club before attending.",
   practiceSchedule: "During peak season, practices are usually 6–8 p.m. Days and times may vary.",
   fees: "We’ll share tuition details when we follow up with your family."
 });

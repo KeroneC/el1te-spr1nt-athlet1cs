@@ -68,10 +68,10 @@ on:
         type: boolean
         default: false
       enable_indexing:
-        description: Allow indexing on canonical public pages after the website launch checks
+        description: Keep canonical public pages indexable (disable only for an intentional search rollback)
         required: true
         type: boolean
-        default: false
+        default: true
       website_launch_acknowledged:
         description: Canonical HTTPS, registration smoke, policies, monitoring and DNS rollback are verified
         required: true

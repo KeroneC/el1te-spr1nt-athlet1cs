@@ -906,3 +906,6 @@ h1, h2, h3 { font-family: var(--font-display); text-transform: uppercase; }
 @media (max-width: 560px) { .store-form-grid { grid-template-columns: 1fr; }.store-status-heading { align-items: flex-start; flex-direction: column; }.store-result-actions { display: grid; }.store-result-actions .button { width: 100%; }.store-cancel-window { grid-template-columns: 1fr; }.store-cancel-window > svg { display: none; } }
 @media (max-width: 560px) { .store-dialog-actions { display: grid; }.store-dialog-actions button { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .store-result-spinner { animation: none; } }
+
+.local-club-intro h1 { font-size: clamp(2rem, 4vw, 3rem); font-weight: 800; line-height: 1.1; }
+.local-club-intro .button-row { margin-top: 1.5rem; }
