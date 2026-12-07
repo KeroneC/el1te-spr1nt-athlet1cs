@@ -569,8 +569,20 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           onClick={() => chooseBucket("Closed")}><Archive size={15} aria-hidden="true" />Archive</button>
       </nav>}
       <div className={styles.queueBody}><div className={styles.queueHead}>
-        <strong>{view === "Application" ? queueLabel(bucket) : "Returning check-ins"}</strong>
-        {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount} role="status">
+        {view === "Application" ? <>
+          <div className={`${styles.picker} ${styles.compactQueue}`}>
+            <label className="sr-only" htmlFor="application-queue-view">Application queue</label>
+            <select id="application-queue-view" value={bucket} disabled={Boolean(pending)}
+              onChange={event => chooseBucket(event.target.value as QueueView)}>
+              {inboxViews.map(key => <option key={key} value={key}>{queueLabel(key)}{bucketCounts ? ` (${bucketCounts[key]})` : ""}</option>)}
+              <optgroup label="Previously closed"><option value="Closed">Archive</option></optgroup>
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
+          </div>
+          <strong className={styles.wideQueueTitle}>{queueLabel(bucket)}</strong>
+        </> : <strong>Returning check-ins</strong>}
+        {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount}
+          data-repeated={view === "Application" && bucket !== "Closed" && Boolean(bucketCounts) && !hasFilters(filters)} role="status">
           {queue.data.count} {queue.data.count === 1 ? "record" : "records"}{hasFilters(filters) ? " · filtered" : ""}
         </span>}
       </div>
