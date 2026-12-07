@@ -36,6 +36,7 @@ const nextConfig = {
       { source: "/images/:path*", headers: publicAssetCache },
       { source: "/brand/:path*", headers: publicAssetCache },
       { source: "/favicon.png", headers: publicAssetCache },
+      { source: "/admin/manifest.webmanifest", headers: [{ key: "Content-Type", value: "application/manifest+json" }] },
       { source: "/:path*", headers: securityHeaders }
     ];
   }

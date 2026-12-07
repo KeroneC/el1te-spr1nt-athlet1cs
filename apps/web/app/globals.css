@@ -909,3 +909,55 @@ h1, h2, h3 { font-family: var(--font-display); text-transform: uppercase; }
 
 .local-club-intro h1 { font-size: clamp(2rem, 4vw, 3rem); font-weight: 800; line-height: 1.1; }
 .local-club-intro .button-row { margin-top: 1.5rem; }
+/* Installed iPhone admin: preserve Safari zoom while fitting the status bar, notch and home indicator. */
+.el1te-admin-app {
+  padding-inline-start: env(safe-area-inset-left, 0px);
+  padding-inline-end: env(safe-area-inset-right, 0px);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.el1te-staff-shell { margin-top: calc(-1 * env(safe-area-inset-top, 0px)); }
+.el1te-staff-shell > div > header {
+  height: calc(4rem + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+#admin-navigation-panel {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (max-width: 767px) {
+  .el1te-admin-app input:not([type="checkbox"]):not([type="radio"]),
+  .el1te-admin-app select,
+  .el1te-admin-app textarea {
+    font-size: 1rem;
+  }
+}
+
+.registration-signing-copy { display: none; }
+@media print {
+  body:has(.registration-signing-copy) *:not(:has(.registration-signing-copy)):not(.registration-signing-copy, .registration-signing-copy *) {
+    display: none !important;
+  }
+  body :is(div, main, section, aside):has(.registration-signing-copy) {
+    display: block !important;
+    position: static !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #fff !important;
+  }
+  .registration-signing-copy {
+    display: block !important;
+    margin: 0;
+    padding: 8mm;
+    color: #111;
+    background: #fff;
+    font: 11pt/1.4 system-ui, sans-serif;
+  }
+  .registration-signing-copy dl { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 8mm; margin-block: 5mm; }
+  .registration-signing-copy dd { overflow-wrap: anywhere; }
+  .registration-signing-copy dt { font-weight: 650; }
+  .registration-signing-copy .registration-signature { break-inside: avoid; margin-top: 16mm; border-top: 1px solid currentColor; padding-top: 2mm; }
+}

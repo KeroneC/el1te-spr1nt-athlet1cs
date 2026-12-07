@@ -102,7 +102,7 @@ async function applicationAlerts(existingFiles: Set<string>) {
 }
 
 test("families and staff can complete both registration paths through the browser", { tag: sqlTag }, async ({ page, family }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(175_000);
   page.setDefaultTimeout(15_000);
   family.setDefaultTimeout(15_000);
   const currentYear = new Date().getUTCFullYear();
@@ -230,7 +230,7 @@ test("families and staff can complete both registration paths through the browse
       await expect(returning).toBeHidden();
 
       await form.getByLabel("Athlete’s legal last name").fill("SyntheticSurname");
-      await form.getByLabel("Current school grade").selectOption("Not applicable");
+      await form.getByLabel("Current school grade").selectOption("6");
       await form.getByRole("textbox", { name: "School district", exact: true }).fill("Synthetic School District");
       await form.getByLabel("Gender", { exact: true }).selectOption("Female");
       const dob = form.getByLabel("Date of birth", { exact: true });
@@ -432,6 +432,20 @@ test("families and staff can complete both registration paths through the browse
       await search.fill(appReference);
       await applyFilters.click();
       expect(page.url()).not.toContain(appReference);
+      await page.getByRole("button", { name: "Mark Jordan interested", exact: true }).click();
+      await expect(page.getByText("Moved to Interested. No email was sent.")).toBeVisible();
+      const buckets = page.getByRole("group", { name: "Application queues" });
+      await buckets.getByRole("button", { name: /Interested \/ In progress/ }).click();
+      await page.getByRole("button", { name: "Mark Jordan not interested", exact: true }).click();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Review Jordan", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Mark Jordan not interested", exact: true }).click();
+      await page.getByRole("button", { name: "Confirm move" }).click();
+      await expect(page.getByText("Moved to Not interested. No email was sent.")).toBeVisible();
+      await buckets.getByRole("button", { name: /^Not interested/ }).click();
+      await page.getByRole("button", { name: "Reopen for follow-up" }).click();
+      await expect(page.getByText("Moved to Needs follow-up. No email was sent.")).toBeVisible();
+      await buckets.getByRole("button", { name: /^Needs follow-up/ }).click();
       await page.getByRole("button", { name: "Review Jordan", exact: true }).click();
 
       const applicationStatus = page.getByLabel("Application status", { exact: true });
@@ -450,6 +464,11 @@ test("families and staff can complete both registration paths through the browse
       await applicationStatus.selectOption("Offered");
       await saveReview(page);
       await expect(page.getByRole("heading", { name: "Paperwork follow-up for staff" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Print registration summary for signature" })).toBeVisible();
+      await page.emulateMedia({ media: "print" });
+      await expect(page.locator(".registration-signing-copy")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Save review" })).toBeHidden();
+      await page.emulateMedia({ media: null });
       await expect(page.getByText("Explain paperwork when contacting families after an offer.", { exact: true })).toBeVisible();
       const queueResponse = await page.request.post(adminPath + "/queue", { data: { year, kind: "Application", search: appReference } });
       expect(queueResponse.ok()).toBe(true);
@@ -512,6 +531,58 @@ test("families and staff can complete both registration paths through the browse
       await reload.press("Enter");
       await expect(returningStatus).toHaveValue("Enrolled");
       await expect(page.getByRole("heading", { name: "Paperwork follow-up for staff" })).toHaveCount(0);
+    });
+
+    await test.step("only designated staff can export and an update is queued once for a sibling household", async () => {
+      const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
+      expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
+      const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
+      const staff = team.find(person => person.name === "E2E Admin");
+      expect(staff).toBeDefined();
+      const grant = async (enabled: boolean) => {
+        const response = await page.request.put(adminPath + "/tools-team", { data: { id: staff!.id, enabled } });
+        expect(response.ok(), await response.text()).toBe(true);
+      };
+      await grant(true);
+      try {
+        const roster = await page.request.post(adminPath + "/export-preview", { data: { kind: "AthleticRoster" } });
+        expect(roster.ok(), await roster.text()).toBe(true);
+        const { rows } = await roster.json() as { rows: { id: string; name: string; missing: string[] }[] };
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ name: "Jordan SyntheticSurname", missing: [] });
+        const selection = { kind: "AthleticRoster", selected: [rows[0].id] };
+        expect((await page.request.post(adminPath + "/export-download", { data: selection })).status()).toBe(400);
+        const exported = await page.request.post(adminPath + "/export-download",
+          { data: { ...selection, guardianAuthorizationVerified: true } });
+        expect(exported.ok(), await exported.text()).toBe(true);
+        expect(exported.headers()["cache-control"]).toContain("no-store");
+        expect((await exported.json()).csv).toContain('"Jordan","SyntheticSurname","F","6"');
+        const membership = await page.request.post(adminPath + "/export-download",
+          { data: { ...selection, kind: "AauMembership", guardianAuthorizationVerified: true } });
+        expect(membership.ok(), await membership.text()).toBe(true);
+        const worksheet = (await membership.json()).csv;
+        expect(worksheet).toContain(guardianEmail);
+        expect(worksheet).not.toContain("Synthetic Emergency Contact");
+        const preview = await page.request.post(adminPath + "/update-preview", { data: email });
+        expect(preview.ok(), await preview.text()).toBe(true);
+        const { id, count } = await preview.json();
+        expect(count).toBe(1);
+        const duplicate = await Promise.all([1, 2].map(() => page.request.post(adminPath + "/update-send", { data: { id } })));
+        expect(duplicate.map(response => response.status())).toEqual([200, 200]);
+        const history = await (await page.request.get(adminPath + "/updates")).json() as
+          { id: string; queued: number; accepted: number; needsReview: number; skipped: number }[];
+        expect(history).toHaveLength(1);
+        expect(history[0].id).toBe(id);
+        expect(history[0].queued + history[0].accepted + history[0].needsReview + history[0].skipped).toBe(1);
+        await expect.poll(async () => {
+          const files = (await readdir(mailRoot).catch(() => [])).filter(file => file.endsWith(".txt") && !existingMail.has(file));
+          const messages = await Promise.all(files.map(file => readFile(path.join(mailRoot, file), "utf8").catch(() => "")));
+          return messages.filter(message => message.includes("Subject: Synthetic schedule update") && message.includes(`To: ${guardianEmail}`)).length;
+        }, { timeout: 25_000 }).toBe(1);
+      } finally {
+        await grant(false);
+      }
+      expect((await page.request.post(adminPath + "/export-preview", { data: { kind: "AthleticRoster" } })).status()).toBe(403);
     });
 
     await test.step("closing intake blocks stale forms while saved receipts stay recoverable", async () => {

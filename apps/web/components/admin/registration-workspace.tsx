@@ -8,11 +8,11 @@ import { validSupportReference } from "@/lib/observability/support-reference";
 import { registrationAgeLabel, registrationDate } from "@/lib/registration";
 import { registration2027Copy, registration2027FirstPracticeDate } from "@/lib/registration-2027-copy.mjs";
 import { Field, FormNotice, FormSection, SelectField, TextArea, fieldError } from "./form-controls";
-import { applicationReviewName, RegistrationReviewDetails, type RegistrationReviewDetailsRecord } from "./registration-review-details";
+import { applicationReviewName, RegistrationReviewDetails, RegistrationSigningCopy, type RegistrationReviewDetailsRecord } from "./registration-review-details";
 
 const statusLabels = {
   New: "New", FollowUp: "Follow-up", Waitlisted: "Waitlisted", Offered: "Offered · paperwork pending",
-  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed"
+  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed", Interested: "Interested", NotInterested: "Not interested"
 } as const;
 const transferLabels = { NeedsReview: "Needs transfer review", NotNeeded: "No transfer needed", Cleared: "Transfer cleared" } as const;
 const consentLabels = { NotRecorded: "Not recorded", Granted: "Granted", Declined: "Declined" } as const;
@@ -21,11 +21,21 @@ type Transfer = keyof typeof transferLabels;
 type Consent = keyof typeof consentLabels;
 type Kind = "Application" | "Returning";
 type View = Kind | "Settings";
+const buckets = {
+  FollowUp: { label: "Needs follow-up", statuses: ["New", "FollowUp"] },
+  Interested: { label: "Interested / In progress", statuses: ["Interested", "Waitlisted", "Offered", "PaperworkReceived"] },
+  NotInterested: { label: "Not interested", statuses: ["NotInterested"] },
+  Enrolled: { label: "Enrolled", statuses: ["Enrolled"] },
+  Closed: { label: "Previously closed", statuses: ["Closed"] }
+} satisfies Record<string, { label: string; statuses: Status[] }>;
+type Bucket = keyof typeof buckets;
 
 const transitions: Record<Status, readonly Status[]> = {
-  New: ["FollowUp", "Waitlisted", "Offered", "Closed"], FollowUp: ["Waitlisted", "Offered", "Closed"],
-  Waitlisted: ["FollowUp", "Offered", "Closed"], Offered: ["PaperworkReceived", "Waitlisted", "Closed"],
-  PaperworkReceived: ["Enrolled", "Offered", "Closed"], Enrolled: ["PaperworkReceived", "Closed"], Closed: ["FollowUp"]
+  New: ["FollowUp", "Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
+  FollowUp: ["Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
+  Interested: ["FollowUp", "NotInterested", "Waitlisted", "Offered", "Closed"], NotInterested: ["FollowUp"],
+  Waitlisted: ["FollowUp", "NotInterested", "Offered", "Closed"], Offered: ["PaperworkReceived", "Waitlisted", "NotInterested", "Closed"],
+  PaperworkReceived: ["Enrolled", "Offered", "NotInterested", "Closed"], Enrolled: ["PaperworkReceived", "Closed"], Closed: ["FollowUp"]
 };
 type Season = {
   year: number; revision: string; title: string; openingDate: string; endDate: string | null; firstPracticeDate: string | null;
@@ -34,14 +44,14 @@ type Season = {
   availability: { publicState: "Open" | "Closed" | "Upcoming" | "Ended"; openingBlockedReason: string | null };
 };
 type Count = { seasonYear: number; channel: "Direct" | "Facebook" | "Instagram"; visits: number; applications: number; returning: number; enrolled: number };
-export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[] };
-type Row = { id: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string };
+export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[]; canUseTools?: boolean };
+type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string };
 type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean };
 type Detail = Row & Review & RegistrationReviewDetailsRecord & {
   seasonYear: number; revision: string;
   history: (Review & { changedAtUtc: string; reviewer: string | null; changedByUserId: string })[];
 };
-type Queue = { items: Row[]; page: number; totalPages: number; count: number };
+type Queue = { items: Row[]; page: number; totalPages: number; count: number; bucketCounts?: Record<Bucket, number> | null };
 type QueueState = { state: "loading" } | { state: "ready"; data: Queue } | { state: "error"; notice: Notice };
 type FilterValues = { search: string; status: string; transfer: string };
 type Filters = FilterValues & { page: number };
@@ -61,7 +71,8 @@ const statusLabel = (status: Status, kind: Kind) => status === "Offered" && kind
 const statusOptions = (statuses: readonly Status[], kind: Kind) => statuses.map(status => [status, statusLabel(status, kind)] as const);
 const nextStatuses = (status: Status, kind: Kind): readonly Status[] =>
   kind === "Application" ? transitions[status] :
-    status === "Offered" ? ["Enrolled", "Waitlisted", "Closed"] : transitions[status].filter(value => value !== "PaperworkReceived");
+    status === "Offered" ? ["Enrolled", "Waitlisted", "Closed"] :
+      transitions[status].filter(value => !["PaperworkReceived", "Interested", "NotInterested"].includes(value));
 const eligible = (review: Review) => review.status === "Enrolled" && review.transfer !== "NeedsReview";
 const noticeFrom = (error: unknown, fallback: string): Notice => error instanceof AdminApiError
   ? { message: error.message, referenceId: error.referenceId, errors: error.fieldErrors }
@@ -88,6 +99,9 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
   const [overview, setOverview] = useState(initial);
   const [year, setYear] = useState(initial.seasons[0]?.year ?? 0);
   const [view, setView] = useState<View>(initial.seasons.length ? "Application" : "Settings");
+  const [bucket, setBucket] = useState<Bucket>("FollowUp");
+  const [bucketCounts, setBucketCounts] = useState<Queue["bucketCounts"]>(null);
+  const [confirmTriage, setConfirmTriage] = useState<string | null>(null);
   const [draftFilters, setDraftFilters] = useState<FilterValues>(emptyFilterValues);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [queue, setQueue] = useState<QueueState>({ state: "loading" });
@@ -127,14 +141,18 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
     if (view === "Settings" || !currentYear) return;
     const controller = new AbortController();
     void call<Queue>("queue", "POST", {
-      ...filters, year: currentYear, kind: view, status: filters.status || null, transfer: filters.transfer || null
+      ...filters, year: currentYear, kind: view, status: filters.status || null, transfer: filters.transfer || null,
+      bucket: view === "Application" ? bucket : null
     }, controller.signal).then(data => {
-      if (!controller.signal.aborted) setQueue({ state: "ready", data });
+      if (!controller.signal.aborted) {
+        setQueue({ state: "ready", data });
+        setBucketCounts(data.bucketCounts ?? null);
+      }
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setQueue({ state: "error", notice: noticeFrom(error, "Couldn’t load this queue. Try again.") });
     });
     return () => controller.abort();
-  }, [currentYear, view, filters, refresh]);
+  }, [currentYear, view, bucket, filters, refresh]);
 
   const detailId = detail?.id;
   useEffect(() => { if (detailId) heading.current?.focus(); }, [detailId]);
@@ -181,6 +199,7 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
       return;
     }
     setView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
+    setBucket("FollowUp"); setBucketCounts(null); setConfirmTriage(null);
     setFilters(emptyFilters); setDraftFilters(emptyFilterValues); setQueue({ state: "loading" }); focusRow.current = null;
   }
   function showDetail(item: Detail) {
@@ -202,6 +221,22 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
       tell("review");
       showDetail(item);
     }, "Couldn’t load this record. Try opening it again.");
+  }
+  function chooseBucket(next: Bucket) {
+    if (next === bucket) return;
+    setBucket(next); setConfirmTriage(null);
+    setDraftFilters(previous => ({ ...previous, status: "" }));
+    setFilters(previous => ({ ...previous, status: "", page: 1 }));
+    retryQueue();
+  }
+  async function triage(item: Row, status: "Interested" | "NotInterested" | "FollowUp") {
+    await action("queue", "triage", async () => {
+      await call("triage", "PUT", { id: item.id, revision: item.revision, status });
+      setConfirmTriage(null);
+      focusRow.current = item.id;
+      retryQueue();
+      tell("queue", { message: `Moved to ${status === "FollowUp" ? "Needs follow-up" : statusLabels[status]}. No email was sent.`, success: true });
+    }, "Couldn’t confirm the move. Refresh the queue before trying again.");
   }
   async function saveReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -268,11 +303,11 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
   const reviewError = (name: string) => fieldError(feedback.review?.errors ?? {}, name);
 
   return <div className="space-y-5">
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_1fr] sm:items-end">
+    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-end">
       <SelectField label="Season" name="registrationSeason" value={year} disabled={Boolean(pending)}
         options={[["0", "Add a season"], ...overview.seasons.map(item => [String(item.year), `${item.year} — ${item.title}`] as const)]}
         onChange={event => navigate(event.target.value === "0" ? "Settings" : view, Number(event.target.value))} />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Registration workspace views">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-label="Registration workspace views">
         {([["Application", "New Applications"], ["Returning", "Returning Check-Ins"], ["Settings", "Season Settings"]] as const).map(([value, label]) =>
           <button type="button" key={value} className={view === value ? primary : secondary} aria-pressed={view === value}
             disabled={Boolean(pending) || (value !== "Settings" && !current)} onClick={() => navigate(value)}>{label}</button>)}
@@ -397,7 +432,7 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
             <p id="competition-ready-help" className={`text-sm ${reviewError("competitionReady") ? "font-semibold text-red-700" : "text-slate-600"}`}>
               {reviewError("competitionReady") ?? (!eligible(draft) ? "Enrollment and resolved transfer review are required before marking competition-ready." : "Mark only when all applicable requirements are confirmed.")}</p>
           </div>
-          <div className="sm:col-span-2"><button type="submit" className={primary}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
+          <div className="sm:col-span-2"><button type="submit" className={`${primary} w-full sm:w-auto`}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
         </fieldset>
       </form>
       <Feedback notice={feedback.review} />
@@ -413,17 +448,27 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
         <p className="break-words">{current.paperworkHandoff}</p>
         <p className="break-words">Staff contact: {current.paperworkEmail} · Reference: {detail.receiptReference}</p>
         <p>Photo consent is optional and does not affect enrollment.</p>
+        <button className={secondary} type="button" onClick={() => window.print()}>Print registration summary for signature</button>
+        <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />
       </aside>}
       <div><h3 className="font-bold">Review history</h3>{detail.history.length ? <ol className="space-y-2">{detail.history.map((entry, index) =>
         <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {statusLabel(entry.status, detail.kind)}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
     </section> : <>
       <h2 ref={queueHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-black text-track-ink">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
+      {view === "Application" && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-label="Application queues">
+        {(Object.keys(buckets) as Bucket[]).map(key =>
+          <button type="button" key={key} aria-pressed={bucket === key} disabled={Boolean(pending)}
+            className={`${bucket === key ? primary : secondary} min-w-0 gap-1 px-2 text-center`} onClick={() => chooseBucket(key)}>
+            {buckets[key].label}{bucketCounts && <span aria-label={`${bucketCounts[key]} records`}> · {bucketCounts[key]}</span>}
+          </button>)}
+      </div>}
       <form method="post" className="grid min-w-0 gap-4 border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3"
         onSubmit={event => { event.preventDefault(); setFilters({ ...draftFilters, page: 1 }); retryQueue(); }}>
         <Field label="Search name, email, or reference" name="search" maxLength={120} value={draftFilters.search}
           onChange={event => setDraftFilters(previous => ({ ...previous, search: event.target.value }))} />
         <SelectField label="Status" name="queueStatus" value={draftFilters.status}
-          options={[["", "All statuses"], ...statusOptions((Object.keys(statusLabels) as Status[]).filter(status => view === "Application" || status !== "PaperworkReceived"), view)]}
+          options={[["", "All statuses"], ...statusOptions(view === "Application" ? buckets[bucket].statuses :
+            (Object.keys(statusLabels) as Status[]).filter(status => !["PaperworkReceived", "Interested", "NotInterested"].includes(status)), view)]}
           onChange={event => setDraftFilters(previous => ({ ...previous, status: event.target.value }))} />
         {view === "Application" &&
           <SelectField label="Transfer review" name="queueTransfer" value={draftFilters.transfer}
@@ -444,11 +489,27 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
       {queue.state === "ready" && <>
         <p role="status" className="text-sm">{queue.data.count === 0 ? hasFilters(filters) ? "No matching records. Clear filters to see all records." : "No submissions yet." :
           `${queue.data.count} ${queue.data.count === 1 ? "record" : "records"}${hasFilters(filters) ? " · filters applied" : ""}`}</p>
-        <ul className="space-y-2">{queue.data.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white p-4">
+        <ul className="space-y-2">{queue.data.items.map(item => <li key={item.id} className="grid min-w-0 gap-3 border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <div className="min-w-0 break-words"><strong>{item.athleteFirstName}</strong><p className="text-sm">{item.receiptReference} · {statusLabel(item.status, view)}</p>
             {item.transfer === "NeedsReview" && <p className="text-sm font-semibold">Needs transfer review</p>}</div>
           <button type="button" className={secondary} ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}
             disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>{pending === item.id ? "Opening review…" : `Review ${item.athleteFirstName}`}</button>
+          {view === "Application" && <div className="flex flex-wrap gap-2 sm:col-span-2">
+            {nextStatuses(item.status, view).includes("Interested") &&
+              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} interested`}
+                disabled={Boolean(pending)} onClick={() => void triage(item, "Interested")}>Interested</button>}
+            {confirmTriage === item.id ? <div className="space-y-2" role="group" aria-label="Confirm moving to Not interested">
+              <p className="text-sm">Move {item.athleteFirstName} to Not interested? No email will be sent.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={destructive} disabled={Boolean(pending)} onClick={() => void triage(item, "NotInterested")}>Confirm move</button>
+                <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => setConfirmTriage(null)}>Cancel</button>
+              </div>
+            </div> : nextStatuses(item.status, view).includes("NotInterested") &&
+              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} not interested`}
+                disabled={Boolean(pending)} onClick={() => setConfirmTriage(item.id)}>Not interested</button>}
+            {item.status === "NotInterested" &&
+              <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => void triage(item, "FollowUp")}>Reopen for follow-up</button>}
+          </div>}
         </li>)}</ul>
         {queue.data.totalPages > 1 && <nav className="flex flex-wrap items-center gap-3" aria-label="Registration queue pages">
           <button type="button" className={secondary} disabled={Boolean(pending) || queue.data.page <= 1}

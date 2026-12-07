@@ -1,0 +1,124 @@
+using System.Security.Claims;
+using System.Text.Json;
+using El1teSpr1ntTrack.Api.Controllers.Registration;
+using El1teSpr1ntTrack.Application.Interfaces;
+using El1teSpr1ntTrack.Core.Entities;
+using El1teSpr1ntTrack.Core.Enums;
+using El1teSpr1ntTrack.Infrastructure.Data;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+
+namespace El1teSpr1ntTrack.IntegrationTests;
+
+public sealed class RegistrationStaffToolsTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+    private sealed class Clock : IClock { public DateTimeOffset UtcNow => new(2027, 2, 8, 17, 0, 0, TimeSpan.Zero); }
+
+    private static El1teDbContext Database() => new(new DbContextOptionsBuilder<El1teDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+    private static ControllerContext Identity(Guid id) => new()
+    {
+        HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, id.ToString()),
+                new(ClaimTypes.Role, nameof(UserRole.Admin))], "test"))
+        }
+    };
+    private static RegistrationSubmission Athlete(string name, IntakeStatus status, IntakeKind kind = IntakeKind.Application,
+        string email = "parent@example.test") => new()
+    {
+        SeasonYear = 2027, Kind = kind, Status = status, ReceiptReference = "EL-" + name, AthleteFirstName = name,
+        AthleteLastName = "Example", GuardianEmail = email, GuardianPhone = "4125550100", SchoolGrade = "6",
+        Gender = "Female", DateOfBirth = new(2015, 6, 15), StreetAddress = "1 Example Lane", City = "Example",
+        State = "PA", PostalCode = "15201", CompetitionReady = true, Transfer = TransferStatus.NotNeeded
+    };
+    private static async Task<User> Seed(El1teDbContext db)
+    {
+        var staff = new User { Role = UserRole.Admin, RegistrationToolsAccess = true };
+        db.Users.Add(staff);
+        db.RegistrationSeasons.Add(new() { Year = 2027, OpeningDate = new(2026, 11, 27), EndDate = new(2027, 8, 1) });
+        await db.SaveChangesAsync(Ct);
+        return staff;
+    }
+    private static RegistrationToolsController Tools(El1teDbContext db, Guid actor, bool enabled = true) =>
+        new(db, new Clock(), new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [RegistrationToolsRules.EmailEnabledKey] = enabled.ToString(),
+            [RegistrationToolsRules.ExportEnabledKey] = enabled.ToString()
+        }).Build()) { ControllerContext = Identity(actor) };
+    private static JsonElement Body(IActionResult result)
+        => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, JsonSerializerOptions.Web);
+
+    [Fact]
+    public async Task QueuesSeparateDeclinedFromClosedAndRetainExistingMilestones()
+    {
+        await using var db = Database();
+        db.AddRange(Athlete("New", IntakeStatus.New), Athlete("Offered", IntakeStatus.Offered),
+            Athlete("Declined", IntakeStatus.NotInterested), Athlete("OldClosed", IntakeStatus.Closed),
+            Athlete("Returning", IntakeStatus.Enrolled, IntakeKind.Returning));
+        await db.SaveChangesAsync(Ct);
+        var controller = new RegistrationAdminController(db, new Clock());
+        var json = Body(await controller.Queue(new(2027, IntakeKind.Application, 1, null, null, null, null,
+            RegistrationAdminController.ApplicationQueue.NotInterested), Ct));
+        Assert.Equal("Declined", json.GetProperty("items")[0].GetProperty("athleteFirstName").GetString());
+        Assert.DoesNotContain("dateOfBirth", json.GetRawText());
+        var counts = json.GetProperty("bucketCounts");
+        Assert.Equal(1, counts.GetProperty("Closed").GetInt32());
+        Assert.Equal(1, counts.GetProperty("Interested").GetInt32());
+        Assert.Equal(0, counts.GetProperty("Enrolled").GetInt32());
+        Assert.True(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.NotInterested, IntakeStatus.FollowUp));
+        Assert.False(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.Enrolled, IntakeStatus.NotInterested));
+        Assert.False(IntakeRules.CanTransition(IntakeKind.Returning, IntakeStatus.New, IntakeStatus.Interested));
+    }
+
+    [Fact]
+    public async Task MemberPreviewDeduplicatesEnrolledGuardiansAndRechecksPermission()
+    {
+        await using var db = Database();
+        var staff = await Seed(db);
+        db.AddRange(Athlete("NewMember", IntakeStatus.Enrolled), Athlete("ReturningSibling", IntakeStatus.Enrolled, IntakeKind.Returning, " PARENT@example.test "),
+            Athlete("Offered", IntakeStatus.Offered, email: "not-member@example.test"),
+            Athlete("ReturningMember", IntakeStatus.Enrolled, IntakeKind.Returning, "second@example.test"));
+        await db.SaveChangesAsync(Ct);
+        var preview = new RegistrationToolsController.PreviewRequest("Practice update", "Use the west gate.");
+        Assert.IsType<ForbidResult>(await Tools(db, staff.Id, false).PreviewUpdate(preview, Ct));
+        var response = Body(await Tools(db, staff.Id).PreviewUpdate(preview, Ct));
+        Assert.Equal(2, response.GetProperty("count").GetInt32());
+        Assert.DoesNotContain("@example.test", response.GetRawText());
+        Assert.Empty(db.RegistrationMemberDeliveries);
+        staff.RegistrationToolsAccess = false;
+        await db.SaveChangesAsync(Ct);
+        Assert.IsType<ForbidResult>(await Tools(db, staff.Id).PreviewUpdate(preview, Ct));
+    }
+
+    [Fact]
+    public async Task ExportOmitsReturningAndRequiresFreshCompleteRecordsAndGuardianPermission()
+    {
+        await using var db = Database();
+        var staff = await Seed(db);
+        var eligible = Athlete("Jordan", IntakeStatus.Enrolled);
+        var incomplete = Athlete("Lane", IntakeStatus.Enrolled);
+        incomplete.DateOfBirth = null;
+        var returning = Athlete("Terry", IntakeStatus.Enrolled, IntakeKind.Returning);
+        db.AddRange(eligible, incomplete, returning);
+        await db.SaveChangesAsync(Ct);
+        var controller = Tools(db, staff.Id);
+        var request = new RegistrationToolsController.ExportRequest(RegistrationExport.AthleticRoster, [eligible.Id]);
+        var preview = Body(await controller.PreviewExport(request, Ct));
+        Assert.DoesNotContain("Terry", preview.GetRawText());
+        Assert.DoesNotContain("06/15/2015", preview.GetRawText());
+        Assert.Contains("DOB", preview.GetRawText());
+        Assert.IsType<BadRequestObjectResult>(await controller.DownloadExport(request, Ct));
+        Assert.IsType<ConflictObjectResult>(await controller.DownloadExport(request with { Selected = [eligible.Id, returning.Id],
+            GuardianAuthorizationVerified = true }, Ct));
+        var csv = Body(await controller.DownloadExport(request with { GuardianAuthorizationVerified = true }, Ct)).GetProperty("csv").GetString();
+        Assert.Contains("\"Jordan\",\"Example\",\"F\",\"6\",\"06/15/2015\"", csv);
+        Assert.DoesNotContain("parent@example.test", csv);
+        Assert.DoesNotContain("Example Lane", csv);
+        Assert.Equal("RegistrationAthleteExport", Assert.Single(db.AdminActivityLogs).Action);
+        Assert.Equal("\"'=1+1\"", RegistrationToolsRules.CsvField("=1+1"));
+    }
+}

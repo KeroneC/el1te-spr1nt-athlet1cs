@@ -267,17 +267,23 @@ public static class IntakeRules
 
     public static bool CanTransition(IntakeKind kind, IntakeStatus current, IntakeStatus next)
     {
+        if (kind == IntakeKind.Returning && next is IntakeStatus.PaperworkReceived or IntakeStatus.Interested or IntakeStatus.NotInterested)
+            return false;
         if (current == next) return true;
-        if (kind == IntakeKind.Returning && next == IntakeStatus.PaperworkReceived) return false;
+        if (next == IntakeStatus.NotInterested)
+            return current is IntakeStatus.New or IntakeStatus.FollowUp or IntakeStatus.Interested or IntakeStatus.Waitlisted
+                or IntakeStatus.Offered or IntakeStatus.PaperworkReceived;
+        if (next == IntakeStatus.Interested)
+            return current is IntakeStatus.New or IntakeStatus.FollowUp;
         return (current, next) switch
         {
-            (IntakeStatus.New or IntakeStatus.FollowUp or IntakeStatus.Waitlisted,
+            (IntakeStatus.New or IntakeStatus.FollowUp or IntakeStatus.Interested or IntakeStatus.Waitlisted,
                 IntakeStatus.FollowUp or IntakeStatus.Waitlisted or IntakeStatus.Offered or IntakeStatus.Closed) => true,
             (IntakeStatus.Offered, IntakeStatus.Enrolled) => kind == IntakeKind.Returning,
             (IntakeStatus.Offered, IntakeStatus.PaperworkReceived or IntakeStatus.Waitlisted or IntakeStatus.Closed) => true,
             (IntakeStatus.PaperworkReceived, IntakeStatus.Enrolled or IntakeStatus.Offered or IntakeStatus.Closed) => true,
             (IntakeStatus.Enrolled, IntakeStatus.PaperworkReceived or IntakeStatus.Closed) => true,
-            (IntakeStatus.Closed, IntakeStatus.FollowUp) => true,
+            (IntakeStatus.Closed or IntakeStatus.NotInterested, IntakeStatus.FollowUp) => true,
             _ => false
         };
     }

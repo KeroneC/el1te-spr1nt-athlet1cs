@@ -15,6 +15,7 @@ public sealed class User : EntityBase
     public UserRole Role { get; set; } = UserRole.Parent;
 
     public bool IsActive { get; set; } = true;
+    public bool RegistrationToolsAccess { get; set; }
 
     public int SecurityVersion { get; set; } = 1;
 

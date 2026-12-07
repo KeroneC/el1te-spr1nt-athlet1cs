@@ -44,7 +44,7 @@ export function AdminShell({ user, children }: { user: CurrentUser; children: Re
   }
   const navigation = user.role === "SuperAdmin" ? [...active, { href: "/admin/users", label: "Access control", icon: ShieldCheck, exact: false }] : active;
   const section = pathname.split("/").filter(Boolean).at(-1)?.replaceAll("-", " ") ?? "Dashboard";
-  return <div className="min-h-screen bg-slate-100 lg:grid lg:grid-cols-[248px_1fr]" onKeyDown={event => {
+  return <div className="el1te-staff-shell min-h-screen bg-slate-100 lg:grid lg:grid-cols-[248px_1fr]" onKeyDown={event => {
     if (open && event.key === "Escape") { event.preventDefault(); closeNavigation(); }
   }}>
     {open && <div aria-hidden="true" className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={closeNavigation} />}

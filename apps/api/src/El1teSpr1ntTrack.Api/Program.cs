@@ -203,6 +203,7 @@ builder.Services.AddSingleton(new RegistrationApplicationAlertSettings(
     builder.Configuration[RegistrationApplicationAlertSettings.RecipientsKey], adminInvitationSettings.SiteUrl,
     allowLocalOrigin: builder.Environment.IsDevelopment()));
 builder.Services.AddHostedService<RegistrationApplicationAlertWorker>();
+builder.Services.AddHostedService<RegistrationMemberUpdateWorker>();
 
 var mediaStorageOptions = builder.Configuration
     .GetSection(MediaStorageOptions.SectionName)
