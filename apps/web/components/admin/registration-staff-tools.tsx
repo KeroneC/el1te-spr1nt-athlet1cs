@@ -11,9 +11,9 @@ type Update = { id: string; subject: string; queued: number; accepted: number; n
 type ExportKind = "AauMembership" | "AthleticRoster";
 type ExportRow = { id: string; name: string; receiptReference: string; missing: string[] };
 
-const button = "inline-flex min-h-11 items-center justify-center border border-slate-300 bg-white px-4 py-2 text-sm font-bold disabled:opacity-60";
-const primary = "inline-flex min-h-11 items-center justify-center bg-track-red px-4 py-2 text-sm font-bold text-white disabled:opacity-60";
-const panel = "min-w-0 space-y-4 border border-slate-200 bg-white p-4 sm:p-5";
+const button = "inline-flex min-h-11 items-center justify-center rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold disabled:opacity-60";
+const primary = "inline-flex min-h-11 items-center justify-center rounded-xl bg-track-red px-4 py-2 text-sm font-semibold text-white disabled:opacity-60";
+const panel = "min-w-0 space-y-4 rounded-2xl bg-white p-4 sm:p-5";
 const maxSelection = 100;
 
 async function request<T>(action: string, method: "GET" | "PUT" | "POST" = "GET", body?: object): Promise<T> {

@@ -395,6 +395,10 @@ test("families and staff can complete both registration paths through the browse
       await page.unroute("**" + adminPath + "/queue");
       await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
       await expect(page.getByRole("button", { name: "Review Jordan" })).toBeVisible();
+      await expect(page.getByLabel("Status", { exact: true })).toBeHidden();
+      const firstRow = await page.getByRole("button", { name: "Review Jordan" }).boundingBox();
+      expect(firstRow!.y + firstRow!.height).toBeLessThan(620);
+      await page.getByRole("button", { name: "Filters", exact: true }).click();
 
       const search = page.getByLabel("Search name, email, or reference");
       const applyFilters = page.getByRole("button", { name: "Apply filters", exact: true });
@@ -432,20 +436,23 @@ test("families and staff can complete both registration paths through the browse
       await search.fill(appReference);
       await applyFilters.click();
       expect(page.url()).not.toContain(appReference);
+      await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Mark Jordan interested", exact: true }).click();
       await expect(page.getByText("Moved to Interested. No email was sent.")).toBeVisible();
-      const buckets = page.getByRole("group", { name: "Application queues" });
-      await buckets.getByRole("button", { name: /Interested \/ In progress/ }).click();
+      const buckets = page.getByLabel("Application queue", { exact: true });
+      await buckets.selectOption("Interested");
+      await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Mark Jordan not interested", exact: true }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(page.getByRole("button", { name: "Review Jordan", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Mark Jordan not interested", exact: true }).click();
       await page.getByRole("button", { name: "Confirm move" }).click();
       await expect(page.getByText("Moved to Not interested. No email was sent.")).toBeVisible();
-      await buckets.getByRole("button", { name: /^Not interested/ }).click();
+      await buckets.selectOption("NotInterested");
+      await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Reopen for follow-up" }).click();
       await expect(page.getByText("Moved to Needs follow-up. No email was sent.")).toBeVisible();
-      await buckets.getByRole("button", { name: /^Needs follow-up/ }).click();
+      await buckets.selectOption("FollowUp");
       await page.getByRole("button", { name: "Review Jordan", exact: true }).click();
 
       const applicationStatus = page.getByLabel("Application status", { exact: true });
@@ -453,6 +460,8 @@ test("families and staff can complete both registration paths through the browse
       const photoConsent = page.getByLabel("Optional photo consent", { exact: true });
       const ready = page.getByRole("checkbox", { name: "Competition-ready" });
       await expect(page.getByRole("heading", { name: new RegExp("Jordan.*" + appReference) })).toBeFocused();
+      await expect(page.getByText("Synthetic School District", { exact: true })).toBeHidden();
+      await page.getByText("Application details", { exact: true }).click();
       await expect(page.getByText("Synthetic School District", { exact: true })).toBeVisible();
       await expect(page.getByText("Synthetic Emergency Contact", { exact: true })).toBeVisible();
       await expect(page.getByText("2022-09", { exact: true })).toBeVisible();

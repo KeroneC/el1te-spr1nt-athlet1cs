@@ -921,6 +921,16 @@ h1, h2, h3 { font-family: var(--font-display); text-transform: uppercase; }
   height: calc(4rem + env(safe-area-inset-top, 0px));
   padding-top: env(safe-area-inset-top, 0px);
 }
+.el1te-staff-shell:has(.registration-workspace) { background: #f5f5f7; }
+.el1te-staff-shell:has(.registration-workspace) > div > header {
+  height: calc(3.25rem + env(safe-area-inset-top, 0px));
+  border-color: #ecebf0;
+}
+.el1te-staff-shell:has(.registration-workspace) > div > header form button {
+  border: 0;
+  border-radius: 50%;
+  background: #ebecef;
+}
 #admin-navigation-panel {
   padding-top: env(safe-area-inset-top, 0px);
   padding-left: env(safe-area-inset-left, 0px);

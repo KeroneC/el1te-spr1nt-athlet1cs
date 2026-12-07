@@ -50,6 +50,9 @@ describe("registration staff workspace", () => {
     expect(markup).toContain("New Applications");
     expect(markup).toContain("Search name, email, or reference");
     expect(markup).toContain("Transfer review");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toMatch(/id="registration-filter-options"[^>]+hidden/);
+    expect(markup).toContain("Application queue");
     expect(markup).not.toContain("Age group");
     expect(markup).not.toMatch(/Date of birth|School district|Household address|Emergency contact/);
   });
