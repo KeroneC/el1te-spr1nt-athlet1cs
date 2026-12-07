@@ -80,7 +80,13 @@
 .recordText > span { color: var(--workspace-muted); font-size: .8rem; }
 .inboxLayout { display: grid; gap: .875rem; align-items: start; }
 .queueBody { min-width: 0; display: grid; gap: .5rem; }
-.views { display: flex; flex-wrap: wrap; gap: .25rem; align-content: start; }
+.views, .wideQueueTitle { display: none; }
+.queueHead .compactQueue { flex: 0 1 16rem; max-width: none; margin-inline-start: 0; }
+.compactQueue select { background: var(--workspace-control); font-size: 1rem; }
+@media (max-width: 39.999rem) {
+  .queueHead .compactQueue { flex-basis: 100%; }
+  .queueCount[data-repeated=true] { display: none; }
+}
 .views button { display: inline-flex; align-items: center; min-height: 44px; gap: .4rem; padding: .35rem .55rem; border-radius: .75rem; font-size: .85rem; font-weight: 600; }
 .views button[aria-pressed=true] { background: #293743; color: white; }
 .views small { font-variant-numeric: tabular-nums; font-weight: 500; }
@@ -97,6 +103,8 @@
 @media (min-width: 40rem) {
   .inboxLayout { grid-template-columns: minmax(8.75rem, .32fr) minmax(0, 1fr); }
   .views { display: grid; gap: .1rem; }
+  .wideQueueTitle { display: block; }
+  .queueHead .compactQueue { display: none; }
   .views button { text-align: start; }
   .views small { margin-inline-start: auto; }
   .views .archive { margin-top: .5rem; }

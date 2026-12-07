@@ -447,8 +447,10 @@ test("families and staff can complete both registration paths through the browse
       await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Mark Jordan interested", exact: true }).click();
       await expect(page.getByText("Moved to Interested. No email was sent.")).toBeVisible();
-      const buckets = page.getByLabel("Application queue", { exact: true });
-      await buckets.getByRole("button", { name: /^Interested/ }).click();
+      const buckets = page.getByRole("combobox", { name: "Application queue", exact: true });
+      await expect(buckets).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Application queue" })).toBeHidden();
+      await buckets.selectOption("Interested");
       await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Mark Jordan: Not this season", exact: true }).click();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -456,11 +458,11 @@ test("families and staff can complete both registration paths through the browse
       await page.getByRole("button", { name: "Mark Jordan: Not this season", exact: true }).click();
       await page.getByRole("button", { name: "Confirm move" }).click();
       await expect(page.getByText("Moved to Not this season. No email was sent.")).toBeVisible();
-      await buckets.getByRole("button", { name: /^Not this season/ }).click();
+      await buckets.selectOption("NotInterested");
       await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Reopen for follow-up" }).click();
       await expect(page.getByText("Moved to Needs follow-up. No email was sent.")).toBeVisible();
-      await buckets.getByRole("button", { name: /^Needs follow-up/ }).click();
+      await buckets.selectOption("FollowUp");
       await page.getByRole("button", { name: "Review Jordan", exact: true }).click();
 
       const applicationStatus = page.getByLabel("Application workflow step", { exact: true });

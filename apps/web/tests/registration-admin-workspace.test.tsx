@@ -74,6 +74,8 @@ describe("registration staff workspace", () => {
     const views = markup.match(/<nav[^>]*aria-label="Application queue"[\s\S]*?<\/nav>/)?.[0];
     for (const label of ["All applications", "Needs follow-up", "Interested", "Enrolled", "Not this season", "Archive"]) expect(views).toContain(label);
     expect(views).not.toMatch(/Waitlisted|Paperwork received|Not interested/);
+    expect(markup).toContain('for="application-queue-view"');
+    expect(markup).toContain('<optgroup label="Previously closed"><option value="Closed">Archive</option></optgroup>');
     expect(markup).not.toContain("Age group");
     expect(markup).not.toMatch(/Date of birth|School district|Household address|Emergency contact/);
   });
