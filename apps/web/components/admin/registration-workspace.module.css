@@ -78,6 +78,29 @@
 .initial { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; color: var(--workspace-accent); background: var(--workspace-accent-soft); font-weight: 700; }
 .recordText { display: grid; min-width: 0; align-content: start; gap: .125rem; overflow-wrap: anywhere; font-size: .98rem; }
 .recordText > span { color: var(--workspace-muted); font-size: .8rem; }
+.inboxLayout { display: grid; gap: .875rem; align-items: start; }
+.queueBody { min-width: 0; display: grid; gap: .5rem; }
+.views { display: flex; flex-wrap: wrap; gap: .25rem; align-content: start; }
+.views button { display: inline-flex; align-items: center; min-height: 44px; gap: .4rem; padding: .35rem .55rem; border-radius: .75rem; font-size: .85rem; font-weight: 600; }
+.views button[aria-pressed=true] { background: #293743; color: white; }
+.views small { font-variant-numeric: tabular-nums; font-weight: 500; }
+.views .archive { color: var(--workspace-muted); }
+.badge, .views button { --tone: #535e6c; --wash: #edf0f3; }
+.badge[data-tone=FollowUp], .views button[data-tone=FollowUp] { --tone: #864706; --wash: #fff0dc; }
+.badge[data-tone=Interested], .views button[data-tone=Interested] { --tone: #205b90; --wash: #e6f2ff; }
+.badge[data-tone=Enrolled], .views button[data-tone=Enrolled] { --tone: #23643d; --wash: #e6f4ea; }
+.workspace .badge { display: inline-flex; align-items: center; justify-self: start; gap: .35rem; border-radius: 2rem; padding: .15rem .5rem; font-weight: 650; font-size: .76rem; color: var(--tone); background: var(--wash); }
+.badge::before, .views button[data-tone]:not([data-tone=AllActive])::before { content: ""; width: .45rem; height: .45rem; flex: 0 0 .45rem; background: var(--tone); border-radius: 100%; }
+.views button[aria-pressed=true]::before { box-shadow: 0 0 0 1px #fff; }
+.activity, .quickActions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.activity { color: var(--workspace-muted); font-size: .85rem; }
+@media (min-width: 40rem) {
+  .inboxLayout { grid-template-columns: minmax(8.75rem, .32fr) minmax(0, 1fr); }
+  .views { display: grid; gap: .1rem; }
+  .views button { text-align: start; }
+  .views small { margin-inline-start: auto; }
+  .views .archive { margin-top: .5rem; }
+}
 .rowActions { display: flex; flex-wrap: wrap; gap: .5rem; padding: .25rem .85rem .9rem; }
 .empty { padding: 1rem; border-radius: 1rem; color: var(--workspace-muted); background: var(--workspace-surface); font-size: .92rem; }
 .back { display: inline-flex; align-items: center; min-height: 44px; gap: .2rem; color: var(--workspace-accent); font-weight: 650; }

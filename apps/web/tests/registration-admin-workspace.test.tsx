@@ -71,6 +71,9 @@ describe("registration staff workspace", () => {
     expect(markup).toContain('aria-expanded="false"');
     expect(markup).toMatch(/id="registration-filter-options"[^>]+hidden/);
     expect(markup).toContain("Application queue");
+    const views = markup.match(/<nav[^>]*aria-label="Application queue"[\s\S]*?<\/nav>/)?.[0];
+    for (const label of ["All applications", "Needs follow-up", "Interested", "Enrolled", "Not this season", "Archive"]) expect(views).toContain(label);
+    expect(views).not.toMatch(/Waitlisted|Paperwork received|Not interested/);
     expect(markup).not.toContain("Age group");
     expect(markup).not.toMatch(/Date of birth|School district|Household address|Emergency contact/);
   });

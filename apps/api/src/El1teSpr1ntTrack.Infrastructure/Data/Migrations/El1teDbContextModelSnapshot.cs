@@ -3095,6 +3095,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Property<bool>("CompetitionReady")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("LeftVoicemail")
+                        .HasColumnType("bit");
+
                     b.Property<int>("PhotoConsent")
                         .HasColumnType("int");
 
