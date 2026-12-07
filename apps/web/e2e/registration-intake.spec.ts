@@ -389,7 +389,7 @@ test("families and staff can complete both registration paths through the browse
       await page.route("**" + adminPath + "/queue", route => route.fulfill({ status: 503, json: {
         message: "Synthetic queue outage", referenceId: "ESA-1234567890ABCDEF"
       } }));
-      await page.getByRole("button", { name: "New Applications", exact: true }).click();
+      await page.getByRole("button", { name: "Inbox", exact: true }).click();
       await expect(page.getByText(/synthetic queue outage/i)).toBeVisible();
       await expect(page.getByText("ESA-1234567890ABCDEF", { exact: true })).toBeVisible();
       await page.unroute("**" + adminPath + "/queue");
@@ -423,7 +423,8 @@ test("families and staff can complete both registration paths through the browse
       await pagination.getByRole("button", { name: "Next" }).click();
       await expect(pagination.getByText("Page 2 of 2", { exact: true })).toBeVisible();
       const secondPageRow = page.getByRole("button", { name: /^Review PageTest\d{2}$/ });
-      const rowName = await secondPageRow.innerText();
+      const rowName = await secondPageRow.getAttribute("aria-label");
+      expect(rowName).toMatch(/^Review PageTest\d{2}$/);
       await secondPageRow.click();
       const headerBack = page.locator(".el1te-staff-shell header").getByRole("button", { name: "Back to queue" });
       await expect(headerBack).toBeVisible();
@@ -432,7 +433,7 @@ test("families and staff can complete both registration paths through the browse
       await expect(page.getByLabel("Status", { exact: true })).toHaveValue("New");
       await expect(page.getByLabel("Transfer review", { exact: true })).toHaveValue("NotNeeded");
       await expect(pagination.getByText("Page 2 of 2", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: rowName, exact: true })).toBeFocused();
+      await expect(page.getByRole("button", { name: rowName!, exact: true })).toBeFocused();
       await pagination.getByRole("button", { name: "Previous" }).click();
       await expect(pagination.getByText("Page 1 of 2", { exact: true })).toBeVisible();
       await clearFilters.click();
@@ -526,6 +527,7 @@ test("families and staff can complete both registration paths through the browse
       await expect(ready).toBeDisabled();
       await expect(ready).not.toBeChecked();
 
+      await headerBack.click();
       await page.getByRole("button", { name: "Returning Check-Ins", exact: true }).click();
       await page.getByRole("button", { name: "Review Morgan" }).click();
       const returningStatus = page.getByLabel("Check-in status");
@@ -632,7 +634,7 @@ test("families and staff can complete both registration paths through the browse
       }
 
       await page.route("**" + adminPath + "/queue", route => route.fulfill({ status: 401, json: { message: "Synthetic expired session" } }));
-      await page.getByRole("button", { name: "Returning Check-Ins", exact: true }).click();
+      await page.getByRole("button", { name: "Inbox", exact: true }).click();
       await expect(page).toHaveURL(/\/admin\/login\?reason=expired$/);
     });
   });
