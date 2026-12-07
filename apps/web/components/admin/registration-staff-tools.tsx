@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { Field, FormNotice, SelectField, TextArea } from "./form-controls";
+import { RegistrationNavigation } from "./registration-navigation";
 
 export type RegistrationStaffAccess = { allowed: boolean; canManage: boolean; emailEnabled: boolean; exportEnabled: boolean; activeYear: number | null };
 type TeamMember = { id: string; name: string; enabled: boolean };
@@ -68,7 +69,8 @@ export function RegistrationStaffTools({ initial }: { initial: RegistrationStaff
     setFeedback({ message: "Download prepared. Keep the file in approved club storage and delete the local copy when done.", success: true });
   }
 
-  return <div className="space-y-4">
+  return <><RegistrationNavigation active="tools" showTools={access.allowed || access.canManage} busy={pending} />
+  <div className="space-y-4">
     <FormNotice message={feedback?.message ?? null} success={feedback?.success} />
     {access.canManage && <section className={panel} aria-labelledby="registration-team-title">
       <h2 id="registration-team-title" className="text-lg font-black">Registration team access</h2>
@@ -162,5 +164,5 @@ export function RegistrationStaffTools({ initial }: { initial: RegistrationStaff
         </>}
       </section>
     </>}
-  </div>;
+  </div></>;
 }

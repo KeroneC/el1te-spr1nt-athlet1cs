@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { ListFilters } from "@/components/admin/list-filters";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/admin/page-header";
@@ -32,14 +33,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   return <>
     <Link href="/admin/media" className="mb-4 inline-block text-sm font-bold text-red-800 underline">Back to Media Library</Link>
     <PageHeader title="Historical Photos" description="Private archive from the former club website. Approve photos only for confirmed social use; nothing here is published on the site." />
-    <form className="mb-5 grid gap-3 border border-slate-200 bg-white p-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
+    <ListFilters active={filtered}>
       <FilterText value={search} placeholder="Original filename" />
       <FilterSelect label="Collection" name="collection" value={collection}
         options={[["", "All collections"], ...result.collections.map(name => [name, name] as [string, string])]} />
       <FilterSelect label="Review status" name="review" value={review}
         options={[["", "All statuses"], ...Object.entries(historicalReviews)]} />
       <FilterActions clearHref={href} filtered={filtered} />
-    </form>
+    </ListFilters>
     <p className="mb-3 text-sm font-semibold text-slate-600">{result.totalCount} {result.totalCount === 1 ? "photo" : "photos"}</p>
     {result.items.length > 0 ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {result.items.map(photo => <article key={photo.id} className="min-w-0 border border-slate-200 bg-white">

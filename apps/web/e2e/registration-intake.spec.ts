@@ -405,6 +405,7 @@ test("families and staff can complete both registration paths through the browse
       const queueHeading = page.getByRole("heading", { name: "New Applications", exact: true });
       await checkLayout(page, queueHeading);
       await checkA11y(page, "main");
+      await expect(page.getByRole("link", { name: "Back to dashboard" })).toBeVisible();
       await search.fill("NoSuchAthlete");
       await applyFilters.click();
       await expect(page.getByText(/no matching records/i)).toBeVisible();
@@ -424,7 +425,9 @@ test("families and staff can complete both registration paths through the browse
       const secondPageRow = page.getByRole("button", { name: /^Review PageTest\d{2}$/ });
       const rowName = await secondPageRow.innerText();
       await secondPageRow.click();
-      await page.getByRole("button", { name: "Back to queue" }).click();
+      const headerBack = page.locator(".el1te-staff-shell header").getByRole("button", { name: "Back to queue" });
+      await expect(headerBack).toBeVisible();
+      await headerBack.click();
       await expect(search).toHaveValue("PageTest");
       await expect(page.getByLabel("Status", { exact: true })).toHaveValue("New");
       await expect(page.getByLabel("Transfer review", { exact: true })).toHaveValue("NotNeeded");

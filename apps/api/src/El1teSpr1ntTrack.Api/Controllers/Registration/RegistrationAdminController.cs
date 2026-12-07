@@ -68,6 +68,29 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         });
     }
 
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> Dashboard(CancellationToken token)
+    {
+        var season = await db.RegistrationSeasons.AsNoTracking().Where(x => x.PurgedAtUtc == null)
+            .OrderByDescending(x => x.Year).FirstOrDefaultAsync(token);
+        if (season is null) return NoContent();
+        var totals = await db.RegistrationSubmissions.AsNoTracking().Where(x => x.SeasonYear == season.Year)
+            .GroupBy(x => x.SeasonYear).Select(group => new
+            {
+                NeedsFollowUp = group.Count(x => x.Kind == IntakeKind.Application && (x.Status == IntakeStatus.New || x.Status == IntakeStatus.FollowUp)),
+                Applications = group.Count(x => x.Kind == IntakeKind.Application),
+                Returning = group.Count(x => x.Kind == IntakeKind.Returning),
+                Enrolled = group.Count(x => x.Status == IntakeStatus.Enrolled)
+            }).SingleOrDefaultAsync(token);
+        return Ok(new
+        {
+            season.Year,
+            Intake = GetAvailability(season, [season], IntakeRules.LocalDate(clock.UtcNow)).PublicState,
+            NeedsFollowUp = totals?.NeedsFollowUp ?? 0, Applications = totals?.Applications ?? 0,
+            Returning = totals?.Returning ?? 0, Enrolled = totals?.Enrolled ?? 0
+        });
+    }
+
     [HttpPut("season")]
     public async Task<IActionResult> SaveSeason(SeasonRequest request, CancellationToken token)
     {

@@ -53,6 +53,31 @@ public sealed class RegistrationStaffToolsTests
         => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, JsonSerializerOptions.Web);
 
     [Fact]
+    public async Task DashboardSummarizesLatestAvailableSeasonWithoutReturningFamilyData()
+    {
+        await using var db = Database();
+        var controller = new RegistrationAdminController(db, new Clock());
+        Assert.IsType<NoContentResult>(await controller.Dashboard(Ct));
+        await Seed(db);
+        db.RegistrationSeasons.Add(new() { Year = 2028, PurgedAtUtc = DateTimeOffset.UnixEpoch });
+        var old = Athlete("Past", IntakeStatus.New);
+        old.SeasonYear = 2026;
+        db.AddRange(old, Athlete("Pending", IntakeStatus.New), Athlete("CallBack", IntakeStatus.FollowUp),
+            Athlete("Declined", IntakeStatus.NotInterested), Athlete("Member", IntakeStatus.Enrolled),
+            Athlete("Returning", IntakeStatus.Enrolled, IntakeKind.Returning));
+        await db.SaveChangesAsync(Ct);
+        var result = Body(await controller.Dashboard(Ct));
+        Assert.Equal(2027, result.GetProperty("year").GetInt32());
+        Assert.Equal("Closed", result.GetProperty("intake").GetString());
+        Assert.Equal(2, result.GetProperty("needsFollowUp").GetInt32());
+        Assert.Equal(4, result.GetProperty("applications").GetInt32());
+        Assert.Equal(1, result.GetProperty("returning").GetInt32());
+        Assert.Equal(2, result.GetProperty("enrolled").GetInt32());
+        Assert.DoesNotContain("parent@example.test", result.GetRawText());
+        Assert.DoesNotContain("EL-", result.GetRawText());
+    }
+
+    [Fact]
     public async Task QueuesSeparateDeclinedFromClosedAndRetainExistingMilestones()
     {
         await using var db = Database();

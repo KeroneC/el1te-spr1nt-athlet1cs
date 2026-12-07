@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Inbox, Mail, Phone, Settings, Search, SlidersHorizontal, Wrench } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, Phone, Search, SlidersHorizontal } from "lucide-react";
+import { RegistrationNavigation } from "./registration-navigation";
 import { AdminApiError } from "@/lib/admin/api-error";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { validSupportReference } from "@/lib/observability/support-reference";
@@ -11,6 +11,7 @@ import { registrationAgeLabel, registrationDate } from "@/lib/registration";
 import { registration2027Copy, registration2027FirstPracticeDate } from "@/lib/registration-2027-copy.mjs";
 import { Field, FormNotice, FormSection, SelectField, TextArea, fieldError } from "./form-controls";
 import { applicationReviewName, RegistrationReviewDetails, RegistrationSigningCopy, type RegistrationReviewDetailsRecord } from "./registration-review-details";
+import { useAdminBackAction } from "./admin-back-action";
 import styles from "./registration-workspace.module.css";
 
 const statusLabels = {
@@ -98,10 +99,17 @@ function Feedback({ notice }: { notice?: Notice }) {
   return <FormNotice message={notice?.message ?? null} success={notice?.success} referenceId={notice?.referenceId} />;
 }
 
-export function RegistrationWorkspace({ initial, canCloseout }: { initial: RegistrationOverview; canCloseout: boolean }) {
+export function RegistrationWorkspace({ initial, canCloseout, startInSettings = false }: { initial: RegistrationOverview; canCloseout: boolean; startInSettings?: boolean }) {
   const [overview, setOverview] = useState(initial);
   const [year, setYear] = useState(initial.seasons[0]?.year ?? 0);
-  const [view, setView] = useState<View>(initial.seasons.length ? "Application" : "Settings");
+  const [view, setView] = useState<View>(!startInSettings && initial.seasons.length ? "Application" : "Settings");
+  const switchView = useCallback((next: View) => {
+    const url = new URL(window.location.href);
+    if (next === "Settings") url.searchParams.set("view", "settings");
+    else url.searchParams.delete("view");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+    setView(next);
+  }, []);
   const [bucket, setBucket] = useState<Bucket>("FollowUp");
   const [bucketCounts, setBucketCounts] = useState<Queue["bucketCounts"]>(null);
   const [confirmTriage, setConfirmTriage] = useState<string | null>(null);
@@ -195,15 +203,20 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
     tell("queue");
     setRefresh(value => value + 1);
   }
-  function backToQueue() {
-    setDetail(null); setDraft(null); setConflict(null); tell("review");
-  }
+  const backToQueue = useCallback(() => {
+    setDetail(null); setDraft(null); setConflict(null); setFeedback(previous => ({ ...previous, review: undefined }));
+  }, []);
+  const backId = detail ? "record" : view === "Settings" && current ? "settings" : null;
+  const returnFromSettings = useCallback(() => switchView("Application"), [switchView]);
+  const backAction = useMemo(() => backId ? { label: "Back to queue", onBack: backId === "record" ? backToQueue : returnFromSettings,
+    disabled: Boolean(pending) } : null, [backId, backToQueue, returnFromSettings, pending]);
+  const hasHeaderBack = useAdminBackAction(backAction);
   function navigate(nextView: View, nextYear = year) {
     if (nextView === view && nextYear === year) {
       if (detail) backToQueue();
       return;
     }
-    setView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
+    switchView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
     setBucket("FollowUp"); setBucketCounts(null); setConfirmTriage(null);
     setRowActions(null); setFiltersOpen(false);
     setFilters(emptyFilters); setDraftFilters(emptyFilterValues); setQueue({ state: "loading" }); focusRow.current = null;
@@ -320,14 +333,9 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
         </select><ChevronDown size={15} aria-hidden="true" />
       </div>
     </header>}
-    <nav className={styles.tabBar} aria-label="Registration workspace">
-      <button type="button" aria-pressed={view !== "Settings"} disabled={Boolean(pending) || !current}
-        onClick={() => view === "Settings" ? navigate("Application") : backToQueue()}><Inbox size={20} aria-hidden="true" /><span>Inbox</span></button>
-      {(overview.canUseTools || canCloseout) && <Link href="/admin/registration/operations" aria-label="Member email and AAU tools">
-        <Wrench size={20} aria-hidden="true" /><span>Tools</span></Link>}
-      <button type="button" aria-label="Season Settings" aria-pressed={view === "Settings"} disabled={Boolean(pending)}
-        onClick={() => navigate("Settings")}><Settings size={20} aria-hidden="true" /><span>Settings</span></button>
-    </nav>
+    <RegistrationNavigation active={view === "Settings" ? "settings" : "inbox"} showTools={Boolean(overview.canUseTools || canCloseout)}
+      busy={Boolean(pending)} inboxDisabled={!current} onInbox={() => view === "Settings" ? navigate("Application") : backToQueue()}
+      onSettings={() => navigate("Settings")} />
     {view !== "Settings" && !detail && <div className={styles.segments} role="group" aria-label="Registration workspace views">
       {([["Application", "New Applications", "Applications"], ["Returning", "Returning Check-Ins", "Returning"]] as const).map(([value, label, short]) =>
         <button type="button" key={value} aria-label={label} aria-pressed={view === value} disabled={Boolean(pending) || !current}
@@ -428,13 +436,16 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
         </button>
       </form>}
       <Feedback notice={feedback.closeout} />
-    </> : detail && draft ? <section className={panel}>
-      <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}><ChevronLeft size={19} aria-hidden="true" />Back to queue</button>
+    </> : detail && draft ? <section key={detail.id} className={`${panel} ${styles.appear}`}>
+      {!hasHeaderBack && <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}>
+        <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
       <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
       <div className={styles.contact}>
         <div><p>Parent or guardian</p><strong>{detail.guardianName || "Primary contact"}</strong></div>
-        {detail.guardianPhone && <a className={secondary} href={`tel:${detail.guardianPhone.replace(/[^\d+]/g, "")}`}><Phone size={16} aria-hidden="true" />Call</a>}
-        <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
+        <div className={styles.contactActions} role="group" aria-label="Contact parent or guardian">
+          {detail.guardianPhone && <a className={secondary} href={`tel:${detail.guardianPhone.replace(/[^\d+]/g, "")}`}><Phone size={16} aria-hidden="true" />Call</a>}
+          <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
+        </div>
       </div>
       <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={Boolean(pending) || conflict === "record"}>
@@ -534,7 +545,7 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
       </div>}
       {queue.state === "ready" && <>
         {queue.data.count === 0 && <p role="status" className={styles.empty}>{hasFilters(filters) ? "No matching records. Clear filters to see all records." : "Nothing in this queue yet."}</p>}
-        {!!queue.data.items.length && <ul className={styles.records}>{queue.data.items.map(item => <li key={item.id} className={styles.record}>
+        {!!queue.data.items.length && <ul key={`${view}-${bucket}`} className={`${styles.records} ${styles.appear}`}>{queue.data.items.map(item => <li key={item.id} className={styles.record}>
           <div className={styles.recordLine}>
             <button type="button" className={styles.recordLink} aria-label={`Review ${item.athleteFirstName}`}
               ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}

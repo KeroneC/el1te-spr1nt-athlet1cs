@@ -2,9 +2,9 @@ import { RegistrationWorkspace, type RegistrationOverview } from "@/components/a
 import { requireAdminUser } from "@/lib/admin/auth";
 import { getAdminList } from "@/lib/admin/page-data";
 
-export default async function RegistrationAdminPage() {
-  const [overview, user] = await Promise.all([
-    getAdminList<RegistrationOverview>("/api/admin/registration/seasons"), requireAdminUser()
+export default async function RegistrationAdminPage({ searchParams }: PageProps<"/admin/registration">) {
+  const [overview, user, query] = await Promise.all([
+    getAdminList<RegistrationOverview>("/api/admin/registration/seasons"), requireAdminUser(), searchParams
   ]);
-  return <RegistrationWorkspace initial={overview} canCloseout={user.role === "SuperAdmin"} />;
+  return <RegistrationWorkspace initial={overview} canCloseout={user.role === "SuperAdmin"} startInSettings={query.view === "settings"} />;
 }

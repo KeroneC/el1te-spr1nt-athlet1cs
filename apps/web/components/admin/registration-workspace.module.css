@@ -1,5 +1,5 @@
 .workspace {
-  --workspace-accent: #a52230;
+  --workspace-accent: var(--staff-accent, #a52230);
   --workspace-accent-soft: #f9e9eb;
   --workspace-ink: #23252b;
   --workspace-muted: #575e6c;
@@ -83,8 +83,12 @@
 .back { display: inline-flex; align-items: center; min-height: 44px; gap: .2rem; color: var(--workspace-accent); font-weight: 650; }
 .reviewTitle { scroll-margin-top: 4.5rem; overflow-wrap: anywhere; font-size: 1.5rem; font-weight: 730; line-height: 1.15; }
 .reviewTitle span { display: block; font-size: .82rem; color: var(--workspace-muted); font-weight: 500; margin-top: .3rem; }
-.contact { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .65rem; background: #f5f5f7; border-radius: .95rem; }
-.contact > div { flex: 1 0 min(9rem, 100%); min-width: 0; overflow-wrap: anywhere; }
+.contact { display: grid; align-items: center; gap: .5rem; padding: .65rem; background: #f5f5f7; border-radius: .95rem; overflow-wrap: anywhere; }
+.contactActions { display: flex; gap: .5rem; }
+.contactActions a { flex: 1; white-space: nowrap; }
+@media (min-width: 36rem) {
+  .contact { grid-template-columns: minmax(0, 1fr) auto; }
+}
 .contact p { color: var(--workspace-muted); font-size: .76rem; }
 .contact a { padding-inline: .65rem; background: #fff; }
 .reviewForm { padding: .85rem; border-radius: .95rem; background: #f5f5f7; }
@@ -97,10 +101,30 @@
 
 .tabBar { display: flex; gap: .3rem; border-radius: 1rem; background: var(--workspace-surface); padding: .25rem; }
 .tabBar > :is(a, button) { display: grid; min-width: 0; min-height: 49px; min-inline-size: 44px; padding: .25rem .5rem; place-items: center; align-content: center; gap: 2px; flex: 1; border-radius: .75rem; color: var(--workspace-muted); font-weight: 650; font-size: .74rem; text-decoration: none; }
-.tabBar > [aria-pressed="true"] { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
+.tabBar > :is([aria-pressed="true"], [aria-current="page"]) { background: var(--workspace-accent-soft); color: var(--workspace-accent); }
 
-@media (max-width: 767px) {
-  .workspace { padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
+.dashboard { max-inline-size: 64rem; }
+.snapshot { background: var(--workspace-surface); border: 1px solid var(--workspace-line); border-radius: 1.25rem; padding: .95rem 1rem .5rem; }
+.snapshotHeader { display: flex; align-items: center; justify-content: space-between; gap: .65rem; margin-bottom: .85rem; }
+.snapshotHeader h2 { font-size: 1.25rem; font-weight: 730; }
+.intake { flex-shrink: 0; padding: .3rem .55rem; border-radius: 1rem; background: var(--workspace-control); color: var(--workspace-muted); font-size: .73rem; font-weight: 700; }
+.intake[data-open="true"] { background: #e8f4eb; color: #28643c; }
+.snapshotCounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding-block: .75rem; border-block: 1px solid var(--workspace-line); }
+.snapshotCounts > div { min-width: 0; display: flex; flex-direction: column-reverse; gap: .18rem; }
+.snapshotCounts dt { color: var(--workspace-muted); font-size: .78rem; }
+.snapshotCounts dd { font-size: 1.45rem; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.snapshotLink { display: flex; justify-content: space-between; gap: .5rem; align-items: center; min-height: 44px; color: var(--workspace-accent); font-weight: 700; font-size: .9rem; }
+.snapshotLink svg { flex-shrink: 0; }
+
+@media (min-width: 480px) { .snapshotCounts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+@media (min-width: 640px) {
+  .workspace { width: 100%; max-inline-size: 64rem; }
+  .tabBar { width: fit-content; min-inline-size: min(100%, 20rem); }
+}
+
+@media (max-width: 639px) {
+  .workspace:has(.tabBar) { padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
   .workspace :is(button, a, input, select):focus-visible { scroll-margin-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
   .tabBar {
     z-index: 21;
@@ -114,7 +138,28 @@
   }
 }
 
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  @media (max-width: 767px) and (prefers-reduced-transparency: no-preference) {
+    .tabBar {
+      background: rgba(255, 255, 255, .86);
+      -webkit-backdrop-filter: blur(14px) saturate(1.2);
+      backdrop-filter: blur(14px) saturate(1.2);
+      box-shadow: 0 -2px 14px #24242c0b;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .appear { animation: registration-appear 190ms cubic-bezier(.2, .68, .26, 1) both; }
+  .tabBar > :is(a, button), .segments button, .recordLink { transition: background-color 150ms ease, color 150ms ease, transform 150ms ease; }
+  .tabBar > :is(a, button):active, .segments button:active, .recordLink:active { transform: scale(.985); }
+}
+@keyframes registration-appear {
+  from { opacity: .8; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (hover: hover) {
   .recordLink:hover, .more:hover { background: #f4f4f6; }
-  .tabBar > :is(a, button):not([aria-pressed="true"]):hover { background: var(--workspace-control); }
+  .tabBar > :is(a, button):not([aria-pressed="true"], [aria-current="page"]):hover { background: var(--workspace-control); }
 }

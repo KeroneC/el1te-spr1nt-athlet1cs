@@ -3,9 +3,9 @@
   "short_name": "El1te Admin",
   "id": "/admin/",
   "start_url": "/admin/registration",
-  "scope": "/admin/",
+  "scope": "/admin",
   "display": "standalone",
-  "background_color": "#f1f5f9",
+  "background_color": "#f5f5f7",
   "theme_color": "#101820",
   "icons": [{ "src": "/brand/el1te-mark-black.png", "type": "image/png", "sizes": "1000x1000" }]
 }

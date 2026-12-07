@@ -931,6 +931,30 @@ h1, h2, h3 { font-family: var(--font-display); text-transform: uppercase; }
   border-radius: 50%;
   background: #ebecef;
 }
+.staff-back-control {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  gap: .125rem;
+  border-radius: .8rem;
+  padding-inline: .2rem .55rem;
+  color: #a52230;
+  font: 650 .84rem/1 system-ui, sans-serif;
+  text-decoration: none;
+}
+.staff-back-control:focus-visible { outline: 2px solid #a52230; outline-offset: 1px; }
+.staff-back-control:disabled { opacity: .55; }
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .el1te-staff-shell:has(.registration-workspace) > div > header {
+      background: rgba(255, 255, 255, .86);
+      -webkit-backdrop-filter: blur(14px) saturate(1.2);
+      backdrop-filter: blur(14px) saturate(1.2);
+    }
+  }
+}
 #admin-navigation-panel {
   padding-top: env(safe-area-inset-top, 0px);
   padding-left: env(safe-area-inset-left, 0px);

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "./staff-design.css";
 
 export const metadata: Metadata = {
   title: "Admin | El1te Spr1nt Athlet1cs",

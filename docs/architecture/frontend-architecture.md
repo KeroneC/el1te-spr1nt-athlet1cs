@@ -37,6 +37,20 @@ Lifecycle behavior follows the API:
 
 Shared primitives in `components/admin` cover form controls, notices, list filters, badges, pagination, empty states, and accessible confirmation dialogs. Forms remain module-specific rather than using a generic CRUD framework.
 
+### Responsive staff workspace
+
+The Admin root loads `app/admin/staff-design.css`. The dashboard, registration, store, inquiries, content/media, access and account screens share its surfaces, controls and focus styles. The public website and print styles are separate. Store, registration, media/gallery and access control keep their own local destinations visible throughout the workspace; the product wizard keeps its steps separate. Auth screens do not expose the signed-in navigation.
+
+| Available width (CSS px) | Navigation and content |
+| --- | --- |
+| Below 640 | Menu drawer, fixed bottom tabs for multi-destination workspaces, collapsible list filters and labeled record cards. Call and Email stay side by side. |
+| 640–899 | Persistent icon rail with accessible names; inline workspace tabs, visible filters and tables. This includes the rotated open Duo at 669 × 951. |
+| 900 and up | Labeled rail and room for two-column inquiry/order details. The 951 × 669 open Duo gets this layout; the rail expands on larger desktop displays. |
+
+Breakpoints depend on available space, not a device name or whether the app launched from Safari or a Home Screen shortcut. Bottom tabs allow for safe-area insets. Motion is optional and glass surfaces have opaque fallbacks. Header Back uses the originating list when available, with a parent-route fallback for direct links; registration can supply its own Back action for in-page record review.
+
+**Visual QA:** Run `node scripts/admin-visual-fixture.mjs` from `apps/web` alongside a disposable local web build at port 3136 with `API_BASE_URL=http://127.0.0.1:5136`, `LEGACY_MEDIA_ARCHIVE_ENABLED=true` and no production credentials. Then run `node scripts/check-admin-layout.mjs /absolute/output/directory`. The fixture has synthetic records and rejects writes. The crawler captures Admin routes, checks page overflow, rail visibility and Back navigation, and tests the registration contact actions. Set `ADMIN_QA_MODES` to comma-separated mode names or pass a route substring to narrow a run. Mobile WebKit and temporary Chromium app windows (with verified standalone display mode) provide layout checks, not a substitute for installing on a device and testing the keyboard, browser chrome and VoiceOver.
+
 ## Route Layout
 
 ```text
