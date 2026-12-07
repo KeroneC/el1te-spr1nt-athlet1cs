@@ -111,7 +111,9 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
             .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
         if (equivalent is { } existing) return Ok(new { id = existing });
         update.QueuedAtUtc = clock.UtcNow;
-        foreach (var email in recipients) update.Deliveries.Add(new() { Recipient = email });
+        // Delivery IDs are assigned before tracking; explicitly add new rows to the outbox.
+        foreach (var email in recipients)
+            db.RegistrationMemberDeliveries.Add(new() { UpdateId = update.Id, Recipient = email });
         Audit("RegistrationUpdateQueued", update.Id, $"Queued season {update.SeasonYear} update for {recipients.Length} addresses.");
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
