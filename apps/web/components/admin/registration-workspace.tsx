@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, Phone, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, Phone, Search, SlidersHorizontal } from "lucide-react";
 import { RegistrationNavigation } from "./registration-navigation";
 import { AdminApiError } from "@/lib/admin/api-error";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
@@ -16,7 +16,7 @@ import styles from "./registration-workspace.module.css";
 
 const statusLabels = {
   New: "New", FollowUp: "Follow-up", Waitlisted: "Waitlisted", Offered: "Offered · paperwork pending",
-  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed", Interested: "Interested", NotInterested: "Not interested"
+  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed", Interested: "Interested", NotInterested: "Not this season"
 } as const;
 const transferLabels = { NeedsReview: "Needs transfer review", NotNeeded: "No transfer needed", Cleared: "Transfer cleared" } as const;
 const consentLabels = { NotRecorded: "Not recorded", Granted: "Granted", Declined: "Declined" } as const;
@@ -27,12 +27,34 @@ type Kind = "Application" | "Returning";
 type View = Kind | "Settings";
 const buckets = {
   FollowUp: { label: "Needs follow-up", statuses: ["New", "FollowUp"] },
-  Interested: { label: "Interested / In progress", statuses: ["Interested", "Waitlisted", "Offered", "PaperworkReceived"] },
-  NotInterested: { label: "Not interested", statuses: ["NotInterested"] },
+  Interested: { label: "Interested", statuses: ["Interested", "Waitlisted", "Offered", "PaperworkReceived"] },
   Enrolled: { label: "Enrolled", statuses: ["Enrolled"] },
-  Closed: { label: "Previously closed", statuses: ["Closed"] }
+  NotInterested: { label: "Not this season", statuses: ["NotInterested"] },
+  Closed: { label: "Archive", statuses: ["Closed"] }
 } satisfies Record<string, { label: string; statuses: Status[] }>;
 type Bucket = keyof typeof buckets;
+type QueueView = Bucket | "AllActive";
+const queueLabel = (view: QueueView) => view === "AllActive" ? "All applications" : buckets[view].label;
+const inboxViews: QueueView[] = ["AllActive", "FollowUp", "Interested", "Enrolled", "NotInterested"];
+const bucketFor = (status: Status): Bucket => {
+  if (status === "New" || status === "FollowUp") return "FollowUp";
+  if (status === "NotInterested" || status === "Enrolled" || status === "Closed") return status;
+  return "Interested";
+};
+function ApplicationBadge({ status }: { status: Status }) {
+  const key = bucketFor(status);
+  return <span className={styles.badge} data-tone={key}>{key === "Closed" ? "Archived" : buckets[key].label}</span>;
+}
+type Activity = { changedAtUtc: string; leftVoicemail?: boolean };
+const stepNote: Record<Status,string> = { New: "Application received", FollowUp: "Follow-up pending", Interested: "Family confirmed interest",
+  Waitlisted: "On the waitlist", Offered: "Spot offered", PaperworkReceived: "Paperwork received", Enrolled: "On the roster",
+  NotInterested: "Family declined for this season", Closed: "Previously closed" };
+function activityNote(row: Row, latest = row.lastReview) {
+  const stamp = latest?.changedAtUtc ?? (row.status === "New" ? row.submittedAtUtc : null);
+  return (latest?.leftVoicemail ? "Left voicemail" : stepNote[row.status]) + (stamp ? " · " + new Intl.DateTimeFormat("en-US", {
+    month: "short", day: "numeric", timeZone: "America/New_York"
+  }).format(new Date(stamp)) : "");
+}
 
 const transitions: Record<Status, readonly Status[]> = {
   New: ["FollowUp", "Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
@@ -49,13 +71,13 @@ type Season = {
 };
 type Count = { seasonYear: number; channel: "Direct" | "Facebook" | "Instagram"; visits: number; applications: number; returning: number; enrolled: number };
 export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[]; canUseTools?: boolean };
-type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string };
+type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string; lastReview?: Activity | null };
 type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean };
 type Detail = Row & Review & RegistrationReviewDetailsRecord & {
   seasonYear: number; revision: string;
-  history: (Review & { changedAtUtc: string; reviewer: string | null; changedByUserId: string })[];
+  history: (Review & Activity & { reviewer: string | null; changedByUserId: string })[];
 };
-type Queue = { items: Row[]; page: number; totalPages: number; count: number; bucketCounts?: Record<Bucket, number> | null };
+type Queue = { items: Row[]; page: number; totalPages: number; count: number; bucketCounts?: Record<QueueView, number> | null };
 type QueueState = { state: "loading" } | { state: "ready"; data: Queue } | { state: "error"; notice: Notice };
 type FilterValues = { search: string; status: string; transfer: string };
 type Filters = FilterValues & { page: number };
@@ -110,7 +132,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
     setView(next);
   }, []);
-  const [bucket, setBucket] = useState<Bucket>("FollowUp");
+  const [bucket, setBucket] = useState<QueueView>("AllActive");
   const [bucketCounts, setBucketCounts] = useState<Queue["bucketCounts"]>(null);
   const [confirmTriage, setConfirmTriage] = useState<string | null>(null);
   const [rowActions, setRowActions] = useState<string | null>(null);
@@ -217,7 +239,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       return;
     }
     switchView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
-    setBucket("FollowUp"); setBucketCounts(null); setConfirmTriage(null);
+    setBucket("AllActive"); setBucketCounts(null); setConfirmTriage(null);
     setRowActions(null); setFiltersOpen(false);
     setFilters(emptyFilters); setDraftFilters(emptyFilterValues); setQueue({ state: "loading" }); focusRow.current = null;
   }
@@ -241,20 +263,25 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       showDetail(item);
     }, "Couldn’t load this record. Try opening it again.");
   }
-  function chooseBucket(next: Bucket) {
+  function chooseBucket(next: QueueView) {
     if (next === bucket) return;
     setBucket(next); setConfirmTriage(null); setRowActions(null);
     setDraftFilters(previous => ({ ...previous, status: "" }));
     setFilters(previous => ({ ...previous, status: "", page: 1 }));
     retryQueue();
   }
-  async function triage(item: Row, status: "Interested" | "NotInterested" | "FollowUp") {
-    await action("queue", "triage", async () => {
-      await call("triage", "PUT", { id: item.id, revision: item.revision, status });
+  async function triage(item: Row, status: "Interested" | "NotInterested" | "FollowUp", leftVoicemail = false) {
+    const area = detail ? "review" : "queue";
+    await action(area, detail ? "review" : "triage", async () => {
+      await call("triage", "PUT", { id: item.id, revision: item.revision, status, leftVoicemail });
       setConfirmTriage(null); setRowActions(null);
       focusRow.current = item.id;
       retryQueue();
-      tell("queue", { message: `Moved to ${status === "FollowUp" ? "Needs follow-up" : statusLabels[status]}. No email was sent.`, success: true });
+      if (detail) {
+        try { showDetail(await call<Detail>("detail", "POST", { id: item.id })); }
+        catch { setConflict("record"); tell("review", { message: "Update saved. Reload the record before making another change." }); return; }
+      }
+      tell(area, { message: leftVoicemail ? "Voicemail logged. Still needs follow-up." : `Moved to ${buckets[bucketFor(status)].label}. No email was sent.`, success: true });
     }, "Couldn’t confirm the move. Refresh the queue before trying again.");
   }
   async function saveReview(event: FormEvent<HTMLFormElement>) {
@@ -440,6 +467,9 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       {!hasHeaderBack && <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}>
         <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
       <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
+      {detail.kind === "Application" && <div className={styles.activity}>
+        <ApplicationBadge status={detail.status} /><span>{activityNote(detail, detail.history[0])}</span>
+      </div>}
       <div className={styles.contact}>
         <div><p>Parent or guardian</p><strong>{detail.guardianName || "Primary contact"}</strong></div>
         <div className={styles.contactActions} role="group" aria-label="Contact parent or guardian">
@@ -447,10 +477,17 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
         </div>
       </div>
+      {detail.kind === "Application" && bucketFor(detail.status) === "FollowUp" && <fieldset className={styles.quickActions}
+        disabled={Boolean(pending) || conflict === "record" || draft.status !== detail.status || draft.transfer !== detail.transfer ||
+          draft.photoConsent !== detail.photoConsent || draft.competitionReady !== detail.competitionReady}>
+        <legend className="sr-only">Family follow-up</legend>
+        <button type="button" className={secondary} onClick={() => void triage(detail, "FollowUp", true)}>Log voicemail</button>
+        <button type="button" className={secondary} onClick={() => void triage(detail, "Interested")}>Mark interested</button>
+      </fieldset>}
       <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={Boolean(pending) || conflict === "record"}>
           <legend className="sr-only">Review update</legend>
-          <SelectField label={detail.kind === "Returning" ? "Check-in status" : "Application status"} name="status"
+          <SelectField label={detail.kind === "Returning" ? "Check-in status" : "Application workflow step"} name="status"
             value={draft.status} options={statusOptions([detail.status, ...nextStatuses(detail.status, detail.kind)], detail.kind)}
             onChange={event => changeDraft({ status: event.target.value as Status })} error={reviewError("status")} />
           {detail.kind === "Application" && <>
@@ -491,7 +528,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />
       </aside>}
       <div><h3 className="font-bold">Review history</h3>{detail.history.length ? <ol className="space-y-2">{detail.history.map((entry, index) =>
-        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {statusLabel(entry.status, detail.kind)}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
+        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {entry.leftVoicemail ? "Left voicemail" : statusLabel(entry.status, detail.kind)}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
     </section> : <>
       <h2 ref={queueHeading} tabIndex={-1} className="sr-only">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
       <form method="post" className={styles.searchForm}
@@ -510,7 +547,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         </div>
         <div id="registration-filter-options" className={styles.advanced} hidden={!filtersOpen}>
           <SelectField label="Status" name="queueStatus" value={draftFilters.status}
-            options={[["", "All statuses"], ...statusOptions(view === "Application" ? buckets[bucket].statuses :
+            options={[["", "All statuses"], ...statusOptions(view === "Application" ? (bucket === "AllActive" ? (Object.keys(statusLabels) as Status[]).filter(s => s !== "Closed") : buckets[bucket].statuses) :
               (Object.keys(statusLabels) as Status[]).filter(status => !["PaperworkReceived", "Interested", "NotInterested"].includes(status)), view)]}
             onChange={event => setDraftFilters(previous => ({ ...previous, status: event.target.value }))} />
           {view === "Application" &&
@@ -524,15 +561,15 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           </div>
         </div>
       </form>
-      <div className={styles.queueHead}>
-        {view === "Application" ? <div className={styles.picker}>
-          <label className="sr-only" htmlFor="registration-queue">Application queue</label>
-          <select id="registration-queue" value={bucket} disabled={Boolean(pending)}
-            onChange={event => chooseBucket(event.target.value as Bucket)}>
-            {(Object.keys(buckets) as Bucket[]).map(key =>
-              <option key={key} value={key}>{buckets[key].label}{bucketCounts ? ` · ${bucketCounts[key]}` : ""}</option>)}
-          </select><ChevronDown size={15} aria-hidden="true" />
-        </div> : <span>Returning check-ins</span>}
+      <div className={view === "Application" ? styles.inboxLayout : undefined}>
+      {view === "Application" && <nav className={styles.views} aria-label="Application queue">
+        {inboxViews.map(key => <button type="button" key={key} data-tone={key} aria-pressed={bucket === key}
+          disabled={Boolean(pending)} onClick={() => chooseBucket(key)}>{queueLabel(key)} {bucketCounts && <small>{bucketCounts[key]}</small>}</button>)}
+        <button type="button" className={styles.archive} aria-pressed={bucket === "Closed"} disabled={Boolean(pending)}
+          onClick={() => chooseBucket("Closed")}><Archive size={15} aria-hidden="true" />Archive</button>
+      </nav>}
+      <div className={styles.queueBody}><div className={styles.queueHead}>
+        <strong>{view === "Application" ? queueLabel(bucket) : "Returning check-ins"}</strong>
         {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount} role="status">
           {queue.data.count} {queue.data.count === 1 ? "record" : "records"}{hasFilters(filters) ? " · filtered" : ""}
         </span>}
@@ -548,11 +585,13 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         {!!queue.data.items.length && <ul key={`${view}-${bucket}`} className={`${styles.records} ${styles.appear}`}>{queue.data.items.map(item => <li key={item.id} className={styles.record}>
           <div className={styles.recordLine}>
             <button type="button" className={styles.recordLink} aria-label={`Review ${item.athleteFirstName}`}
+              aria-describedby={view === "Application" ? `row-status-${item.id} row-note-${item.id}` : `row-note-${item.id}`}
               ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}
               disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>
               <span className={styles.initial} aria-hidden="true">{item.athleteFirstName.trim().slice(0, 1).toUpperCase()}</span>
               <span className={styles.recordText}><strong>{item.athleteFirstName}</strong>
-                <span>{pending === item.id ? "Opening review…" : statusLabel(item.status, view)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
+                {view === "Application" && <span id={`row-status-${item.id}`}><ApplicationBadge status={item.status} /></span>}
+                <span id={`row-note-${item.id}`}>{pending === item.id ? "Opening review…" : view === "Application" ? activityNote(item) : statusLabel(item.status, view)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
               </span>
               <ChevronRight size={16} aria-hidden="true" />
             </button>
@@ -565,15 +604,17 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
             {nextStatuses(item.status, view).includes("Interested") &&
               <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} interested`}
                 disabled={Boolean(pending)} onClick={() => void triage(item, "Interested")}>Interested</button>}
-            {confirmTriage === item.id ? <div className="space-y-2" role="group" aria-label="Confirm moving to Not interested">
-              <p className="text-sm">Move {item.athleteFirstName} to Not interested? No email will be sent.</p>
+            {bucketFor(item.status) === "FollowUp" && <button type="button" className={secondary} disabled={Boolean(pending)}
+              onClick={() => void triage(item, "FollowUp", true)}>Log voicemail</button>}
+            {confirmTriage === item.id ? <div className="space-y-2" role="group" aria-label="Confirm moving to Not this season">
+              <p className="text-sm">Did the family say they won’t join this season? If they haven’t replied, keep them in Needs follow-up. No email will be sent.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={destructive} disabled={Boolean(pending)} onClick={() => void triage(item, "NotInterested")}>Confirm move</button>
                 <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => setConfirmTriage(null)}>Cancel</button>
               </div>
             </div> : nextStatuses(item.status, view).includes("NotInterested") &&
-              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} not interested`}
-                disabled={Boolean(pending)} onClick={() => setConfirmTriage(item.id)}>Not interested</button>}
+              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName}: Not this season`}
+                disabled={Boolean(pending)} onClick={() => setConfirmTriage(item.id)}>Not this season</button>}
             {item.status === "NotInterested" &&
               <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => void triage(item, "FollowUp")}>Reopen for follow-up</button>}
           </div>}
@@ -586,6 +627,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
             onClick={() => { setFilters({ ...filters, page: queue.data.page + 1 }); retryQueue(); }}>Next</button>
         </nav>}
       </>}
+      </div></div>
     </>}
   </div>;
 }

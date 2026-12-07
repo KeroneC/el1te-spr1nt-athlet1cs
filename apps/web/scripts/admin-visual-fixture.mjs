@@ -28,7 +28,7 @@ createServer((req,res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
   const json = (status, value) => { res.writeHead(status, {"Content-Type":"application/json","Cache-Control":"no-store"}); res.end(JSON.stringify(value)); };
   if (req.headers.authorization !== "Bearer local-visual-fixture") return json(401,{});
-  if (req.method === "POST" && path === "/api/admin/registration/queue") return json(200,{items:[athlete],count:1,page:1,totalPages:1,bucketCounts:{FollowUp:1,Interested:0,NotInterested:0,Enrolled:0,Closed:0}});
+  if (req.method === "POST" && path === "/api/admin/registration/queue") return json(200,{items:[athlete],count:1,page:1,totalPages:1,bucketCounts:{AllActive:1,FollowUp:1,Interested:0,NotInterested:0,Enrolled:0,Closed:0}});
   if (req.method === "POST" && path === "/api/admin/registration/detail") return json(200,{ ...athlete, athleteLastName:"Example",guardianName:contact.name,guardianEmail:contact.email,guardianPhone:contact.phone,history:[],seasonYear:2027 });
   if (req.method !== "GET") return json(405,{message:"Read-only visual fixture"});
   if (path === "/api/auth/me") return json(200,{...common,role:"SuperAdmin",firstName:"Demo",displayName:"Demo Staff"});

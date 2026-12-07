@@ -80,6 +80,7 @@ public sealed class RegistrationSubmission
 
 public sealed class RegistrationReview
 {
+    public bool LeftVoicemail { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid SubmissionId { get; set; }
     public Guid ChangedByUserId { get; set; }

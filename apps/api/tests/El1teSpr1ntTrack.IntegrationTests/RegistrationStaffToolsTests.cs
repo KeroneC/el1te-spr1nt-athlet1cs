@@ -94,6 +94,11 @@ public sealed class RegistrationStaffToolsTests
         Assert.Equal(1, counts.GetProperty("Closed").GetInt32());
         Assert.Equal(1, counts.GetProperty("Interested").GetInt32());
         Assert.Equal(0, counts.GetProperty("Enrolled").GetInt32());
+        var all = Body(await controller.Queue(new(2027, IntakeKind.Application, 1, null, null, null, null,
+            RegistrationAdminController.ApplicationQueue.AllActive), Ct));
+        Assert.Equal(counts.GetProperty("AllActive").GetInt32(), all.GetProperty("count").GetInt32());
+        Assert.DoesNotContain("OldClosed", all.GetRawText());
+        Assert.DoesNotContain("Returning", all.GetRawText());
         Assert.True(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.NotInterested, IntakeStatus.FollowUp));
         Assert.False(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.Enrolled, IntakeStatus.NotInterested));
         Assert.False(IntakeRules.CanTransition(IntakeKind.Returning, IntakeStatus.New, IntakeStatus.Interested));
