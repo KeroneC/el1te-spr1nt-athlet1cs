@@ -43,6 +43,8 @@ public sealed class AzureCommunicationEmailSender(TransactionalEmailSettings set
             WaitUntil.Completed,
             emailMessage,
             cancellationToken: cancellationToken);
+        if (operation.Value.Status != EmailSendStatus.Succeeded)
+            throw new InvalidOperationException("The email provider did not accept the message.");
         return new TransactionalEmailSendResult(operation.Id);
     }
 }

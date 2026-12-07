@@ -110,8 +110,8 @@ export function footerLinkGroups(allAmericansEnabled = false) {
 export const REGISTRATION_DOWNLOADS = [
   {
     name: "Athlete Registration Form",
-    description: "Core family and athlete paperwork for club review before participation.",
-    audience: "New athletes offered a spot",
+    description: "For reference only. After an offer, staff prepare your registration summary from your online application for you to review and sign.",
+    audience: "New families · do not fill out again",
     href: "/forms/athlete-registration-form.pdf",
     fileType: "PDF",
     actionLabel: "Download",

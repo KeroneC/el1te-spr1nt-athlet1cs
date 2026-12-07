@@ -53,6 +53,29 @@ export function applicationReviewName(detail: RegistrationReviewDetailsRecord) {
     ? `${detail.athleteFirstName} ${detail.athleteLastName}` : detail.athleteFirstName;
 }
 
+export function RegistrationSigningCopy({ detail, year }: { detail: RegistrationReviewDetailsRecord; year: number }) {
+  const fields: DetailFields = [
+    ["Athlete", applicationReviewName(detail)], ["Date of birth", detail.dateOfBirth],
+    ["School grade", detail.schoolGrade], ["School district", detail.schoolDistrict], ["Gender", detail.gender],
+    ["Primary guardian", detail.guardianName], ["Primary guardian email", detail.guardianEmail],
+    ["Primary guardian phone", detail.guardianPhone], ["Household address",
+      [detail.streetAddress, detail.addressLine2, detail.city, detail.state, detail.postalCode].filter(Boolean).join(", ")],
+    ["Second guardian", detail.secondaryGuardianName], ["Second guardian email", detail.secondaryGuardianEmail],
+    ["Second guardian phone", detail.secondaryGuardianPhone], ["Emergency contact", detail.emergencyContactName],
+    ["Emergency contact phone", detail.emergencyContactPhone], ["Emergency contact relationship", detail.emergencyContactRelationship],
+    ["Previous track club", detail.clubName ?? detail.priorClub], ["Last meet", detail.lastMeetMonth]
+  ];
+  return <div className="registration-signing-copy">
+    <p>El1te Spr1nt Athlet1cs · {year} · Private</p>
+    <h2 className="text-xl font-bold">Registration summary</h2>
+    <p>Prefilled from your application. Tell staff about any missing or changed details before signing.</p>
+    <Fields fields={fields} />
+    <p>I reviewed this registration summary and confirm the information is accurate to the best of my knowledge.</p>
+    <div className="registration-signature">Parent or guardian signature and date</div>
+    <p className="mt-3">The liability waiver is separate. Photo consent is optional.</p>
+  </div>;
+}
+
 // This component is rendered only after the protected POST detail request succeeds.
 // Do not reuse it in queue rows or pass detail values to list/search requests.
 export function RegistrationReviewDetails({ detail }: { detail: RegistrationReviewDetailsRecord }) {

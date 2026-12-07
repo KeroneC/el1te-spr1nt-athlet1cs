@@ -3009,6 +3009,77 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.ToTable("RegistrationCounts");
                 });
 
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationMemberDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ClaimedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Recipient")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UpdateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("State", "ClaimedAtUtc");
+
+                    b.HasIndex("UpdateId", "Recipient")
+                        .IsUnique()
+                        .HasFilter("[Recipient] IS NOT NULL");
+
+                    b.ToTable("RegistrationMemberDeliveries");
+                });
+
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationMemberUpdate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AudienceDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(3000)
+                        .HasColumnType("nvarchar(3000)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("QueuedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("SeasonYear")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(140)
+                        .HasColumnType("nvarchar(140)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SeasonYear", "QueuedAtUtc");
+
+                    b.ToTable("RegistrationMemberUpdates");
+                });
+
             modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationReview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3690,6 +3761,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("nvarchar(512)");
 
+                    b.Property<bool>("RegistrationToolsAccess")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Role")
                         .HasColumnType("int");
 
@@ -4333,6 +4407,26 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationMemberDelivery", b =>
+                {
+                    b.HasOne("El1teSpr1ntTrack.Core.Entities.RegistrationMemberUpdate", "Update")
+                        .WithMany("Deliveries")
+                        .HasForeignKey("UpdateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Update");
+                });
+
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationMemberUpdate", b =>
+                {
+                    b.HasOne("El1teSpr1ntTrack.Core.Entities.RegistrationSeason", null)
+                        .WithMany()
+                        .HasForeignKey("SeasonYear")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationReview", b =>
                 {
                     b.HasOne("El1teSpr1ntTrack.Core.Entities.RegistrationSubmission", null)
@@ -4492,6 +4586,11 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Navigation("OrderItems");
 
                     b.Navigation("ReservationItems");
+                });
+
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationMemberUpdate", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.RegistrationSubmission", b =>

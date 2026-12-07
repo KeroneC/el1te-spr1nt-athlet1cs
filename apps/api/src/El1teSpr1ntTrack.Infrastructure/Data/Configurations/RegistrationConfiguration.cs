@@ -6,8 +6,26 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Configurations;
 
 public sealed class RegistrationConfiguration : IEntityTypeConfiguration<RegistrationSeason>,
     IEntityTypeConfiguration<RegistrationSubmission>, IEntityTypeConfiguration<RegistrationCount>,
-    IEntityTypeConfiguration<RegistrationApplicationAlert>
+    IEntityTypeConfiguration<RegistrationApplicationAlert>, IEntityTypeConfiguration<RegistrationMemberUpdate>,
+    IEntityTypeConfiguration<RegistrationMemberDelivery>
 {
+    public void Configure(EntityTypeBuilder<RegistrationMemberUpdate> builder)
+    {
+        builder.Property(x => x.Subject).HasMaxLength(140);
+        builder.Property(x => x.Body).HasMaxLength(3000);
+        builder.Property(x => x.AudienceDigest).HasMaxLength(64).IsUnicode(false);
+        builder.HasIndex(x => new { x.SeasonYear, x.QueuedAtUtc });
+        builder.HasMany(x => x.Deliveries).WithOne(x => x.Update).HasForeignKey(x => x.UpdateId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<RegistrationSeason>().WithMany().HasForeignKey(x => x.SeasonYear).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    public void Configure(EntityTypeBuilder<RegistrationMemberDelivery> builder)
+    {
+        builder.Property(x => x.Recipient).HasMaxLength(254);
+        builder.HasIndex(x => new { x.UpdateId, x.Recipient }).IsUnique();
+        builder.HasIndex(x => new { x.State, x.ClaimedAtUtc });
+    }
+
     public void Configure(EntityTypeBuilder<RegistrationSeason> builder)
     {
         builder.HasKey(x => x.Year);

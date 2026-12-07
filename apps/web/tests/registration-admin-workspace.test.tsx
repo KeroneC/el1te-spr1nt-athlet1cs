@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RegistrationWorkspace, type RegistrationOverview } from "@/components/admin/registration-workspace";
+import { RegistrationStaffTools } from "@/components/admin/registration-staff-tools";
 import { applicationReviewName, RegistrationReviewDetails, type RegistrationReviewDetailsRecord } from "@/components/admin/registration-review-details";
 
 const overview: RegistrationOverview = { seasons: [], counts: [], closeoutEligibleYears: [] };
@@ -22,6 +23,23 @@ const completeApplication: RegistrationReviewDetailsRecord = {
 };
 
 describe("registration staff workspace", () => {
+  it("keeps the workspace navigation on Tools with a current marker and direct Inbox and Settings links", () => {
+    const markup = renderToStaticMarkup(<RegistrationStaffTools initial={{
+      allowed: true, canManage: false, activeYear: 2027, emailEnabled: false, exportEnabled: false
+    }} />);
+    const nav = markup.match(/<nav[^>]*aria-label="Registration workspace"[\s\S]*?<\/nav>/)?.[0] ?? "";
+    expect(nav).toMatch(/<a(?=[^>]*aria-label="Inbox")(?=[^>]*href="\/admin\/registration")[^>]*>/);
+    expect(nav).toMatch(/<a(?=[^>]*aria-label="Member email and AAU tools")(?=[^>]*aria-current="page")[^>]*>/);
+    expect(nav).toContain('href="/admin/registration?view=settings"');
+  });
+
+  it("opens the Settings destination with an existing season, without exposing Tools to other staff", () => {
+    const markup = renderToStaticMarkup(<RegistrationWorkspace initial={{ ...overview, seasons: [currentSeason] }} canCloseout={false} startInSettings />);
+    expect(markup).toContain("Intake status");
+    expect(markup).toMatch(/<button(?=[^>]*aria-label="Season Settings")(?=[^>]*aria-pressed="true")[^>]*>/);
+    expect(markup).not.toContain("Member email and AAU tools");
+  });
+
   it("explains when first practice is required without asking for age groups", () => {
     const markup = renderToStaticMarkup(<RegistrationWorkspace initial={overview} canCloseout={true} />);
     expect(markup).toContain("First practice date (Eastern)");
@@ -50,6 +68,9 @@ describe("registration staff workspace", () => {
     expect(markup).toContain("New Applications");
     expect(markup).toContain("Search name, email, or reference");
     expect(markup).toContain("Transfer review");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toMatch(/id="registration-filter-options"[^>]+hidden/);
+    expect(markup).toContain("Application queue");
     expect(markup).not.toContain("Age group");
     expect(markup).not.toMatch(/Date of birth|School district|Household address|Emergency contact/);
   });

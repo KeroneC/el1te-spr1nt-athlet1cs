@@ -4,7 +4,7 @@ public enum IntakeKind { Application = 1, Returning }
 public enum IntakeChannel { Direct = 0, Facebook, Instagram }
 public enum PriorClubAnswer { No = 1, Yes, Unsure }
 public enum PracticeAvailability { Yes = 1, No, Unsure }
-public enum IntakeStatus { New, FollowUp, Waitlisted, Offered, PaperworkReceived, Enrolled, Closed }
+public enum IntakeStatus { New, FollowUp, Waitlisted, Offered, PaperworkReceived, Enrolled, Closed, Interested, NotInterested }
 public enum TransferStatus { NotNeeded, NeedsReview, Cleared }
 public enum IntakePhotoConsent { NotRecorded, Granted, Declined }
 

@@ -1,18 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, Phone, Search, SlidersHorizontal } from "lucide-react";
+import { RegistrationNavigation } from "./registration-navigation";
 import { AdminApiError } from "@/lib/admin/api-error";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { validSupportReference } from "@/lib/observability/support-reference";
 import { registrationAgeLabel, registrationDate } from "@/lib/registration";
 import { registration2027Copy, registration2027FirstPracticeDate } from "@/lib/registration-2027-copy.mjs";
 import { Field, FormNotice, FormSection, SelectField, TextArea, fieldError } from "./form-controls";
-import { applicationReviewName, RegistrationReviewDetails, type RegistrationReviewDetailsRecord } from "./registration-review-details";
+import { applicationReviewName, RegistrationReviewDetails, RegistrationSigningCopy, type RegistrationReviewDetailsRecord } from "./registration-review-details";
+import { useAdminBackAction } from "./admin-back-action";
+import styles from "./registration-workspace.module.css";
 
 const statusLabels = {
   New: "New", FollowUp: "Follow-up", Waitlisted: "Waitlisted", Offered: "Offered · paperwork pending",
-  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed"
+  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed", Interested: "Interested", NotInterested: "Not interested"
 } as const;
 const transferLabels = { NeedsReview: "Needs transfer review", NotNeeded: "No transfer needed", Cleared: "Transfer cleared" } as const;
 const consentLabels = { NotRecorded: "Not recorded", Granted: "Granted", Declined: "Declined" } as const;
@@ -21,11 +25,21 @@ type Transfer = keyof typeof transferLabels;
 type Consent = keyof typeof consentLabels;
 type Kind = "Application" | "Returning";
 type View = Kind | "Settings";
+const buckets = {
+  FollowUp: { label: "Needs follow-up", statuses: ["New", "FollowUp"] },
+  Interested: { label: "Interested / In progress", statuses: ["Interested", "Waitlisted", "Offered", "PaperworkReceived"] },
+  NotInterested: { label: "Not interested", statuses: ["NotInterested"] },
+  Enrolled: { label: "Enrolled", statuses: ["Enrolled"] },
+  Closed: { label: "Previously closed", statuses: ["Closed"] }
+} satisfies Record<string, { label: string; statuses: Status[] }>;
+type Bucket = keyof typeof buckets;
 
 const transitions: Record<Status, readonly Status[]> = {
-  New: ["FollowUp", "Waitlisted", "Offered", "Closed"], FollowUp: ["Waitlisted", "Offered", "Closed"],
-  Waitlisted: ["FollowUp", "Offered", "Closed"], Offered: ["PaperworkReceived", "Waitlisted", "Closed"],
-  PaperworkReceived: ["Enrolled", "Offered", "Closed"], Enrolled: ["PaperworkReceived", "Closed"], Closed: ["FollowUp"]
+  New: ["FollowUp", "Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
+  FollowUp: ["Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
+  Interested: ["FollowUp", "NotInterested", "Waitlisted", "Offered", "Closed"], NotInterested: ["FollowUp"],
+  Waitlisted: ["FollowUp", "NotInterested", "Offered", "Closed"], Offered: ["PaperworkReceived", "Waitlisted", "NotInterested", "Closed"],
+  PaperworkReceived: ["Enrolled", "Offered", "NotInterested", "Closed"], Enrolled: ["PaperworkReceived", "Closed"], Closed: ["FollowUp"]
 };
 type Season = {
   year: number; revision: string; title: string; openingDate: string; endDate: string | null; firstPracticeDate: string | null;
@@ -34,14 +48,14 @@ type Season = {
   availability: { publicState: "Open" | "Closed" | "Upcoming" | "Ended"; openingBlockedReason: string | null };
 };
 type Count = { seasonYear: number; channel: "Direct" | "Facebook" | "Instagram"; visits: number; applications: number; returning: number; enrolled: number };
-export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[] };
-type Row = { id: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string };
+export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[]; canUseTools?: boolean };
+type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string };
 type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean };
 type Detail = Row & Review & RegistrationReviewDetailsRecord & {
   seasonYear: number; revision: string;
   history: (Review & { changedAtUtc: string; reviewer: string | null; changedByUserId: string })[];
 };
-type Queue = { items: Row[]; page: number; totalPages: number; count: number };
+type Queue = { items: Row[]; page: number; totalPages: number; count: number; bucketCounts?: Record<Bucket, number> | null };
 type QueueState = { state: "loading" } | { state: "ready"; data: Queue } | { state: "error"; notice: Notice };
 type FilterValues = { search: string; status: string; transfer: string };
 type Filters = FilterValues & { page: number };
@@ -50,18 +64,19 @@ type Notice = { message: string; success?: boolean; referenceId?: string | null;
 
 const emptyFilterValues: FilterValues = { search: "", status: "", transfer: "" };
 const emptyFilters: Filters = { ...emptyFilterValues, page: 1 };
-const baseButton = "inline-flex min-h-11 items-center justify-center px-4 py-2 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-track-red focus-visible:ring-offset-2 disabled:opacity-60";
+const baseButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-track-red focus-visible:ring-offset-2 disabled:opacity-60";
 const primary = `${baseButton} bg-track-red text-white enabled:hover:bg-red-800`;
-const secondary = `${baseButton} border border-slate-300 bg-white text-track-ink enabled:hover:border-track-red`;
+const secondary = `${baseButton} bg-slate-100 text-track-ink enabled:hover:bg-slate-200`;
 const destructive = `${baseButton} border border-red-700 bg-white text-red-800 enabled:hover:bg-red-50`;
-const panel = "min-w-0 space-y-4 border border-slate-200 bg-white p-4 sm:p-5";
+const panel = "min-w-0 space-y-4 rounded-2xl bg-white p-4 sm:p-5";
 const date = (value: string) => new Date(value).toLocaleString();
 const hasFilters = ({ search, status, transfer }: FilterValues) => Boolean(search.trim() || status || transfer);
 const statusLabel = (status: Status, kind: Kind) => status === "Offered" && kind === "Returning" ? "Offered" : statusLabels[status];
 const statusOptions = (statuses: readonly Status[], kind: Kind) => statuses.map(status => [status, statusLabel(status, kind)] as const);
 const nextStatuses = (status: Status, kind: Kind): readonly Status[] =>
   kind === "Application" ? transitions[status] :
-    status === "Offered" ? ["Enrolled", "Waitlisted", "Closed"] : transitions[status].filter(value => value !== "PaperworkReceived");
+    status === "Offered" ? ["Enrolled", "Waitlisted", "Closed"] :
+      transitions[status].filter(value => !["PaperworkReceived", "Interested", "NotInterested"].includes(value));
 const eligible = (review: Review) => review.status === "Enrolled" && review.transfer !== "NeedsReview";
 const noticeFrom = (error: unknown, fallback: string): Notice => error instanceof AdminApiError
   ? { message: error.message, referenceId: error.referenceId, errors: error.fieldErrors }
@@ -84,10 +99,22 @@ function Feedback({ notice }: { notice?: Notice }) {
   return <FormNotice message={notice?.message ?? null} success={notice?.success} referenceId={notice?.referenceId} />;
 }
 
-export function RegistrationWorkspace({ initial, canCloseout }: { initial: RegistrationOverview; canCloseout: boolean }) {
+export function RegistrationWorkspace({ initial, canCloseout, startInSettings = false }: { initial: RegistrationOverview; canCloseout: boolean; startInSettings?: boolean }) {
   const [overview, setOverview] = useState(initial);
   const [year, setYear] = useState(initial.seasons[0]?.year ?? 0);
-  const [view, setView] = useState<View>(initial.seasons.length ? "Application" : "Settings");
+  const [view, setView] = useState<View>(!startInSettings && initial.seasons.length ? "Application" : "Settings");
+  const switchView = useCallback((next: View) => {
+    const url = new URL(window.location.href);
+    if (next === "Settings") url.searchParams.set("view", "settings");
+    else url.searchParams.delete("view");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+    setView(next);
+  }, []);
+  const [bucket, setBucket] = useState<Bucket>("FollowUp");
+  const [bucketCounts, setBucketCounts] = useState<Queue["bucketCounts"]>(null);
+  const [confirmTriage, setConfirmTriage] = useState<string | null>(null);
+  const [rowActions, setRowActions] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [draftFilters, setDraftFilters] = useState<FilterValues>(emptyFilterValues);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [queue, setQueue] = useState<QueueState>({ state: "loading" });
@@ -127,14 +154,18 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
     if (view === "Settings" || !currentYear) return;
     const controller = new AbortController();
     void call<Queue>("queue", "POST", {
-      ...filters, year: currentYear, kind: view, status: filters.status || null, transfer: filters.transfer || null
+      ...filters, year: currentYear, kind: view, status: filters.status || null, transfer: filters.transfer || null,
+      bucket: view === "Application" ? bucket : null
     }, controller.signal).then(data => {
-      if (!controller.signal.aborted) setQueue({ state: "ready", data });
+      if (!controller.signal.aborted) {
+        setQueue({ state: "ready", data });
+        setBucketCounts(data.bucketCounts ?? null);
+      }
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setQueue({ state: "error", notice: noticeFrom(error, "Couldn’t load this queue. Try again.") });
     });
     return () => controller.abort();
-  }, [currentYear, view, filters, refresh]);
+  }, [currentYear, view, bucket, filters, refresh]);
 
   const detailId = detail?.id;
   useEffect(() => { if (detailId) heading.current?.focus(); }, [detailId]);
@@ -172,15 +203,22 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
     tell("queue");
     setRefresh(value => value + 1);
   }
-  function backToQueue() {
-    setDetail(null); setDraft(null); setConflict(null); tell("review");
-  }
+  const backToQueue = useCallback(() => {
+    setDetail(null); setDraft(null); setConflict(null); setFeedback(previous => ({ ...previous, review: undefined }));
+  }, []);
+  const backId = detail ? "record" : view === "Settings" && current ? "settings" : null;
+  const returnFromSettings = useCallback(() => switchView("Application"), [switchView]);
+  const backAction = useMemo(() => backId ? { label: "Back to queue", onBack: backId === "record" ? backToQueue : returnFromSettings,
+    disabled: Boolean(pending) } : null, [backId, backToQueue, returnFromSettings, pending]);
+  const hasHeaderBack = useAdminBackAction(backAction);
   function navigate(nextView: View, nextYear = year) {
     if (nextView === view && nextYear === year) {
       if (detail) backToQueue();
       return;
     }
-    setView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
+    switchView(nextView); setYear(nextYear); setDetail(null); setDraft(null); setConflict(null); setFeedback({});
+    setBucket("FollowUp"); setBucketCounts(null); setConfirmTriage(null);
+    setRowActions(null); setFiltersOpen(false);
     setFilters(emptyFilters); setDraftFilters(emptyFilterValues); setQueue({ state: "loading" }); focusRow.current = null;
   }
   function showDetail(item: Detail) {
@@ -202,6 +240,22 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
       tell("review");
       showDetail(item);
     }, "Couldn’t load this record. Try opening it again.");
+  }
+  function chooseBucket(next: Bucket) {
+    if (next === bucket) return;
+    setBucket(next); setConfirmTriage(null); setRowActions(null);
+    setDraftFilters(previous => ({ ...previous, status: "" }));
+    setFilters(previous => ({ ...previous, status: "", page: 1 }));
+    retryQueue();
+  }
+  async function triage(item: Row, status: "Interested" | "NotInterested" | "FollowUp") {
+    await action("queue", "triage", async () => {
+      await call("triage", "PUT", { id: item.id, revision: item.revision, status });
+      setConfirmTriage(null); setRowActions(null);
+      focusRow.current = item.id;
+      retryQueue();
+      tell("queue", { message: `Moved to ${status === "FollowUp" ? "Needs follow-up" : statusLabels[status]}. No email was sent.`, success: true });
+    }, "Couldn’t confirm the move. Refresh the queue before trying again.");
   }
   async function saveReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -267,17 +321,26 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
   const seasonError = (name: string) => fieldError(feedback.settings?.errors ?? {}, name);
   const reviewError = (name: string) => fieldError(feedback.review?.errors ?? {}, name);
 
-  return <div className="space-y-5">
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_1fr] sm:items-end">
-      <SelectField label="Season" name="registrationSeason" value={year} disabled={Boolean(pending)}
-        options={[["0", "Add a season"], ...overview.seasons.map(item => [String(item.year), `${item.year} — ${item.title}`] as const)]}
-        onChange={event => navigate(event.target.value === "0" ? "Settings" : view, Number(event.target.value))} />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Registration workspace views">
-        {([["Application", "New Applications"], ["Returning", "Returning Check-Ins"], ["Settings", "Season Settings"]] as const).map(([value, label]) =>
-          <button type="button" key={value} className={view === value ? primary : secondary} aria-pressed={view === value}
-            disabled={Boolean(pending) || (value !== "Settings" && !current)} onClick={() => navigate(value)}>{label}</button>)}
+  return <div className={`registration-workspace ${styles.workspace}`}>
+    {!detail && <header className={styles.header}>
+      <div><p className={styles.eyebrow}>El1te staff</p><h1>Registration</h1></div>
+      <div className={styles.picker}>
+        <label className="sr-only" htmlFor="registrationSeason">Season</label>
+        <select id="registrationSeason" value={year} disabled={Boolean(pending)}
+          onChange={event => navigate(event.target.value === "0" ? "Settings" : view, Number(event.target.value))}>
+          <option value="0">Add a season</option>
+          {overview.seasons.map(item => <option key={item.year} value={item.year} aria-label={`${item.year} — ${item.title}`}>{item.year} season</option>)}
+        </select><ChevronDown size={15} aria-hidden="true" />
       </div>
-    </div>
+    </header>}
+    <RegistrationNavigation active={view === "Settings" ? "settings" : "inbox"} showTools={Boolean(overview.canUseTools || canCloseout)}
+      busy={Boolean(pending)} inboxDisabled={!current} onInbox={() => view === "Settings" ? navigate("Application") : backToQueue()}
+      onSettings={() => navigate("Settings")} />
+    {view !== "Settings" && !detail && <div className={styles.segments} role="group" aria-label="Registration workspace views">
+      {([["Application", "New Applications", "Applications"], ["Returning", "Returning Check-Ins", "Returning"]] as const).map(([value, label, short]) =>
+        <button type="button" key={value} aria-label={label} aria-pressed={view === value} disabled={Boolean(pending) || !current}
+          onClick={() => navigate(value)}>{short}</button>)}
+    </div>}
 
     {view === "Settings" ? <>
       {current && <section className={panel} aria-labelledby="registration-intake-status-title">
@@ -373,11 +436,18 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
         </button>
       </form>}
       <Feedback notice={feedback.closeout} />
-    </> : detail && draft ? <section className={panel}>
-      <button type="button" className={secondary} disabled={Boolean(pending)} onClick={backToQueue}>Back to queue</button>
-      <h2 ref={heading} tabIndex={-1} className="scroll-mt-20 break-words text-xl font-black text-track-ink">{applicationReviewName(detail)} · {detail.receiptReference}</h2>
-      <RegistrationReviewDetails detail={detail} />
-      <form method="post" ref={reviewForm} onSubmit={saveReview}>
+    </> : detail && draft ? <section key={detail.id} className={`${panel} ${styles.appear}`}>
+      {!hasHeaderBack && <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}>
+        <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
+      <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
+      <div className={styles.contact}>
+        <div><p>Parent or guardian</p><strong>{detail.guardianName || "Primary contact"}</strong></div>
+        <div className={styles.contactActions} role="group" aria-label="Contact parent or guardian">
+          {detail.guardianPhone && <a className={secondary} href={`tel:${detail.guardianPhone.replace(/[^\d+]/g, "")}`}><Phone size={16} aria-hidden="true" />Call</a>}
+          <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
+        </div>
+      </div>
+      <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={Boolean(pending) || conflict === "record"}>
           <legend className="sr-only">Review update</legend>
           <SelectField label={detail.kind === "Returning" ? "Check-in status" : "Application status"} name="status"
@@ -397,7 +467,7 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
             <p id="competition-ready-help" className={`text-sm ${reviewError("competitionReady") ? "font-semibold text-red-700" : "text-slate-600"}`}>
               {reviewError("competitionReady") ?? (!eligible(draft) ? "Enrollment and resolved transfer review are required before marking competition-ready." : "Mark only when all applicable requirements are confirmed.")}</p>
           </div>
-          <div className="sm:col-span-2"><button type="submit" className={primary}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
+          <div className="sm:col-span-2"><button type="submit" className={`${primary} w-full sm:w-auto`}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
         </fieldset>
       </form>
       <Feedback notice={feedback.review} />
@@ -407,34 +477,66 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
           setConflict(null); retryQueue();
           tell("review", { message: "Latest record loaded. Review the current values before saving.", success: true });
         }, "Couldn’t reload the record. Try again.")}>{pending === "reload-record" ? "Reloading record…" : "Reload record"}</button>}
+      <details className={styles.details}>
+        <summary>{detail.kind === "Application" ? "Application details" : "Check-in details"}<ChevronDown size={16} aria-hidden="true" /></summary>
+        <RegistrationReviewDetails detail={detail} />
+      </details>
       {detail.kind === "Application" && <p className="text-sm">Verify eligibility outside the app: <a className="underline" href="https://image.aausports.org/dnn/athletics/Club-Release-Form.pdf">AAU club release</a> · <a className="underline" href="https://www.usatf.org/home-normal/top-utility-nav-content/membership/affiliation-update-requests">USATF affiliation updates</a>.</p>}
       {detail.kind === "Application" && current && ["Offered", "PaperworkReceived", "Enrolled"].includes(detail.status) && <aside className="space-y-1 border border-slate-200 bg-slate-50 p-3 text-sm">
         <h3 className="font-bold">Paperwork follow-up for staff</h3>
         <p className="break-words">{current.paperworkHandoff}</p>
         <p className="break-words">Staff contact: {current.paperworkEmail} · Reference: {detail.receiptReference}</p>
         <p>Photo consent is optional and does not affect enrollment.</p>
+        <button className={secondary} type="button" onClick={() => window.print()}>Print registration summary for signature</button>
+        <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />
       </aside>}
       <div><h3 className="font-bold">Review history</h3>{detail.history.length ? <ol className="space-y-2">{detail.history.map((entry, index) =>
         <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {statusLabel(entry.status, detail.kind)}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
     </section> : <>
-      <h2 ref={queueHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-black text-track-ink">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
-      <form method="post" className="grid min-w-0 gap-4 border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3"
+      <h2 ref={queueHeading} tabIndex={-1} className="sr-only">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
+      <form method="post" className={styles.searchForm}
         onSubmit={event => { event.preventDefault(); setFilters({ ...draftFilters, page: 1 }); retryQueue(); }}>
-        <Field label="Search name, email, or reference" name="search" maxLength={120} value={draftFilters.search}
-          onChange={event => setDraftFilters(previous => ({ ...previous, search: event.target.value }))} />
-        <SelectField label="Status" name="queueStatus" value={draftFilters.status}
-          options={[["", "All statuses"], ...statusOptions((Object.keys(statusLabels) as Status[]).filter(status => view === "Application" || status !== "PaperworkReceived"), view)]}
-          onChange={event => setDraftFilters(previous => ({ ...previous, status: event.target.value }))} />
-        {view === "Application" &&
-          <SelectField label="Transfer review" name="queueTransfer" value={draftFilters.transfer}
-            options={[["", "All transfers"], ...Object.entries(transferLabels)]}
-            onChange={event => setDraftFilters(previous => ({ ...previous, transfer: event.target.value }))} />}
-        <div className="col-span-full flex flex-wrap gap-2">
-          <button type="submit" className={primary} disabled={Boolean(pending) || queue.state === "loading"}>Apply filters</button>
-          <button type="button" className={secondary} disabled={Boolean(pending) || (!hasFilters(draftFilters) && !hasFilters(filters))}
-            onClick={() => { setDraftFilters(emptyFilterValues); setFilters(emptyFilters); retryQueue(); }}>Clear filters</button>
+        <div className={styles.searchRow}>
+          <div className={styles.searchField}>
+            <button type="submit" aria-label="Search applications" disabled={Boolean(pending) || queue.state === "loading"}><Search size={18} aria-hidden="true" /></button>
+            <label className="sr-only" htmlFor="search">Search name, email, or reference</label>
+            <input type="search" id="search" name="search" placeholder="Search applications" enterKeyHint="search"
+              maxLength={120} value={draftFilters.search} onChange={event => setDraftFilters(previous => ({ ...previous, search: event.target.value }))} />
+          </div>
+          <button type="button" className={styles.filterButton} aria-label={filters.status || filters.transfer ? "Filters (active)" : "Filters"}
+            aria-expanded={filtersOpen} aria-controls="registration-filter-options" onClick={() => setFiltersOpen(value => !value)}>
+            <SlidersHorizontal size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div id="registration-filter-options" className={styles.advanced} hidden={!filtersOpen}>
+          <SelectField label="Status" name="queueStatus" value={draftFilters.status}
+            options={[["", "All statuses"], ...statusOptions(view === "Application" ? buckets[bucket].statuses :
+              (Object.keys(statusLabels) as Status[]).filter(status => !["PaperworkReceived", "Interested", "NotInterested"].includes(status)), view)]}
+            onChange={event => setDraftFilters(previous => ({ ...previous, status: event.target.value }))} />
+          {view === "Application" &&
+            <SelectField label="Transfer review" name="queueTransfer" value={draftFilters.transfer}
+              options={[["", "All transfers"], ...Object.entries(transferLabels)]}
+              onChange={event => setDraftFilters(previous => ({ ...previous, transfer: event.target.value }))} />}
+          <div className="col-span-full flex flex-wrap gap-2">
+            <button type="submit" className={primary} disabled={Boolean(pending) || queue.state === "loading"}>Apply filters</button>
+            <button type="button" className={secondary} disabled={Boolean(pending) || (!hasFilters(draftFilters) && !hasFilters(filters))}
+              onClick={() => { setDraftFilters(emptyFilterValues); setFilters(emptyFilters); retryQueue(); }}>Clear filters</button>
+          </div>
         </div>
       </form>
+      <div className={styles.queueHead}>
+        {view === "Application" ? <div className={styles.picker}>
+          <label className="sr-only" htmlFor="registration-queue">Application queue</label>
+          <select id="registration-queue" value={bucket} disabled={Boolean(pending)}
+            onChange={event => chooseBucket(event.target.value as Bucket)}>
+            {(Object.keys(buckets) as Bucket[]).map(key =>
+              <option key={key} value={key}>{buckets[key].label}{bucketCounts ? ` · ${bucketCounts[key]}` : ""}</option>)}
+          </select><ChevronDown size={15} aria-hidden="true" />
+        </div> : <span>Returning check-ins</span>}
+        {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount} role="status">
+          {queue.data.count} {queue.data.count === 1 ? "record" : "records"}{hasFilters(filters) ? " · filtered" : ""}
+        </span>}
+      </div>
       <Feedback notice={feedback.queue} />
       {queue.state === "loading" && <p role="status" className="text-sm">Loading records…</p>}
       {queue.state === "error" && <div className="space-y-3">
@@ -442,14 +544,40 @@ export function RegistrationWorkspace({ initial, canCloseout }: { initial: Regis
         <button type="button" className={secondary} onClick={retryQueue}>Retry</button>
       </div>}
       {queue.state === "ready" && <>
-        <p role="status" className="text-sm">{queue.data.count === 0 ? hasFilters(filters) ? "No matching records. Clear filters to see all records." : "No submissions yet." :
-          `${queue.data.count} ${queue.data.count === 1 ? "record" : "records"}${hasFilters(filters) ? " · filters applied" : ""}`}</p>
-        <ul className="space-y-2">{queue.data.items.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white p-4">
-          <div className="min-w-0 break-words"><strong>{item.athleteFirstName}</strong><p className="text-sm">{item.receiptReference} · {statusLabel(item.status, view)}</p>
-            {item.transfer === "NeedsReview" && <p className="text-sm font-semibold">Needs transfer review</p>}</div>
-          <button type="button" className={secondary} ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}
-            disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>{pending === item.id ? "Opening review…" : `Review ${item.athleteFirstName}`}</button>
-        </li>)}</ul>
+        {queue.data.count === 0 && <p role="status" className={styles.empty}>{hasFilters(filters) ? "No matching records. Clear filters to see all records." : "Nothing in this queue yet."}</p>}
+        {!!queue.data.items.length && <ul key={`${view}-${bucket}`} className={`${styles.records} ${styles.appear}`}>{queue.data.items.map(item => <li key={item.id} className={styles.record}>
+          <div className={styles.recordLine}>
+            <button type="button" className={styles.recordLink} aria-label={`Review ${item.athleteFirstName}`}
+              ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}
+              disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>
+              <span className={styles.initial} aria-hidden="true">{item.athleteFirstName.trim().slice(0, 1).toUpperCase()}</span>
+              <span className={styles.recordText}><strong>{item.athleteFirstName}</strong>
+                <span>{pending === item.id ? "Opening review…" : statusLabel(item.status, view)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+            {view === "Application" && (item.status === "NotInterested" || nextStatuses(item.status, view).some(status => status === "Interested" || status === "NotInterested")) &&
+              <button type="button" className={styles.more} aria-label={`Actions for ${item.athleteFirstName}`} aria-expanded={rowActions === item.id}
+                aria-controls={rowActions === item.id ? `actions-${item.id}` : undefined} disabled={Boolean(pending)}
+                onClick={() => { setRowActions(rowActions === item.id ? null : item.id); setConfirmTriage(null); }}><Ellipsis size={20} aria-hidden="true" /></button>}
+          </div>
+          {view === "Application" && rowActions === item.id && <div id={`actions-${item.id}`} className={styles.rowActions}>
+            {nextStatuses(item.status, view).includes("Interested") &&
+              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} interested`}
+                disabled={Boolean(pending)} onClick={() => void triage(item, "Interested")}>Interested</button>}
+            {confirmTriage === item.id ? <div className="space-y-2" role="group" aria-label="Confirm moving to Not interested">
+              <p className="text-sm">Move {item.athleteFirstName} to Not interested? No email will be sent.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={destructive} disabled={Boolean(pending)} onClick={() => void triage(item, "NotInterested")}>Confirm move</button>
+                <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => setConfirmTriage(null)}>Cancel</button>
+              </div>
+            </div> : nextStatuses(item.status, view).includes("NotInterested") &&
+              <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} not interested`}
+                disabled={Boolean(pending)} onClick={() => setConfirmTriage(item.id)}>Not interested</button>}
+            {item.status === "NotInterested" &&
+              <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => void triage(item, "FollowUp")}>Reopen for follow-up</button>}
+          </div>}
+        </li>)}</ul>}
         {queue.data.totalPages > 1 && <nav className="flex flex-wrap items-center gap-3" aria-label="Registration queue pages">
           <button type="button" className={secondary} disabled={Boolean(pending) || queue.data.page <= 1}
             onClick={() => { setFilters({ ...filters, page: queue.data.page - 1 }); retryQueue(); }}>Previous</button>

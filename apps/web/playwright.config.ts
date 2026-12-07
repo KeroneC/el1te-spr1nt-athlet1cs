@@ -42,6 +42,8 @@ export default defineConfig({
         AdminInvitations__SiteUrl: webUrl,
         AdminInvitations__ExpiresHours: "72",
         RegistrationAlerts__Recipients: "registration-alert-club@example.test;registration-alert-reviewer@example.test;registration-alert-ops@example.test",
+        RegistrationTools__EnableMemberEmail: "true",
+        RegistrationTools__EnableAauExports: "true",
         TransactionalEmail__Provider: "DevelopmentFile",
         TransactionalEmail__DevelopmentOutboxPath: "../../../../artifacts/e2e/mail",
         Store__Enabled: "true",
