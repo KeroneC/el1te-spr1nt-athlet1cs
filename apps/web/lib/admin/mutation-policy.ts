@@ -5,7 +5,7 @@ export function isAllowedAdminMutation(path: string[], method: "POST" | "PUT" | 
   const [resource, id, action] = path;
   if (!resources.has(resource)) return false;
   if (resource === "registration") return path.length === 2 &&
-    (method === "PUT" ? ["season", "opening", "review", "triage", "tools-team"].includes(id) :
+    (method === "PUT" ? ["season", "opening", "review", "triage", "first-view", "tools-team"].includes(id) :
       method === "POST" && ["queue", "detail", "closeout", "update-preview", "update-send", "export-preview", "export-download"].includes(id));
   if (resource === "store") return isAllowedStoreMutation(path.slice(1), method);
   if (resource === "media") {

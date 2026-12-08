@@ -3095,6 +3095,12 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Property<bool>("CompetitionReady")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("FirstView")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("GameChangerChangedTo")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("LeftVoicemail")
                         .HasColumnType("bit");
 
@@ -3207,6 +3213,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("AddedToGameChanger")
+                        .HasColumnType("bit");
 
                     b.Property<string>("AddressLine2")
                         .HasMaxLength(120)

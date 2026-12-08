@@ -100,8 +100,42 @@ public sealed class RegistrationStaffToolsTests
         Assert.DoesNotContain("OldClosed", all.GetRawText());
         Assert.DoesNotContain("Returning", all.GetRawText());
         Assert.True(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.NotInterested, IntakeStatus.FollowUp));
-        Assert.False(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.Enrolled, IntakeStatus.NotInterested));
-        Assert.False(IntakeRules.CanTransition(IntakeKind.Returning, IntakeStatus.New, IntakeStatus.Interested));
+        Assert.True(IntakeRules.CanTransition(IntakeKind.Application, IntakeStatus.Enrolled, IntakeStatus.NotInterested));
+        Assert.True(IntakeRules.CanTransition(IntakeKind.Returning, IntakeStatus.New, IntakeStatus.Interested));
+        Assert.False(IntakeRules.CanTransition(IntakeKind.Returning, IntakeStatus.FollowUp, IntakeStatus.New));
+    }
+
+    [Fact]
+    public async Task BothQueuesSortAllUnopenedAheadOfFollowUpBeforePaginating()
+    {
+        await using var db = Database();
+        foreach (var kind in new[] { IntakeKind.Application, IntakeKind.Returning })
+        {
+            for (var i = 1; i <= 21; i++)
+            {
+                var row = Athlete($"{kind}New{i:D2}", IntakeStatus.New, kind);
+                row.SubmittedAtUtc = DateTimeOffset.UnixEpoch.AddDays(i);
+                db.Add(row);
+            }
+            var waiting = Athlete($"{kind}Waiting", IntakeStatus.Waitlisted, kind);
+            waiting.AddedToGameChanger = true;
+            waiting.SubmittedAtUtc = DateTimeOffset.UnixEpoch;
+            db.Add(waiting);
+        }
+        await db.SaveChangesAsync(Ct);
+        var controller = new RegistrationAdminController(db, new Clock());
+        foreach (var kind in new[] { IntakeKind.Application, IntakeKind.Returning })
+        {
+            var request = new RegistrationAdminController.QueueRequest(2027, kind, 1, null, null, null, null,
+                RegistrationAdminController.ApplicationQueue.AllActive);
+            var firstPage = Body(await controller.Queue(request, Ct));
+            Assert.Equal($"{kind}New21", firstPage.GetProperty("items")[0].GetProperty("athleteFirstName").GetString());
+            var secondPage = Body(await controller.Queue(request with { Page = 2 }, Ct));
+            Assert.Equal($"{kind}New01", secondPage.GetProperty("items")[0].GetProperty("athleteFirstName").GetString());
+            var waiting = Body(await controller.Queue(request with { Bucket = RegistrationAdminController.ApplicationQueue.AwaitingFamily }, Ct));
+            Assert.Equal(1, waiting.GetProperty("count").GetInt32());
+            Assert.True(waiting.GetProperty("items")[0].GetProperty("addedToGameChanger").GetBoolean());
+        }
     }
 
     [Fact]

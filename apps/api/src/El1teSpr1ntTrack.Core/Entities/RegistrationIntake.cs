@@ -73,6 +73,7 @@ public sealed class RegistrationSubmission
     public TransferStatus Transfer { get; set; }
     public IntakePhotoConsent PhotoConsent { get; set; }
     public bool CompetitionReady { get; set; }
+    public bool AddedToGameChanger { get; set; }
     public DateTimeOffset SubmittedAtUtc { get; set; }
     public Guid Revision { get; set; } = Guid.NewGuid();
     public ICollection<RegistrationReview> History { get; set; } = [];
@@ -81,6 +82,8 @@ public sealed class RegistrationSubmission
 public sealed class RegistrationReview
 {
     public bool LeftVoicemail { get; set; }
+    public bool FirstView { get; set; }
+    public bool? GameChangerChangedTo { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid SubmissionId { get; set; }
     public Guid ChangedByUserId { get; set; }

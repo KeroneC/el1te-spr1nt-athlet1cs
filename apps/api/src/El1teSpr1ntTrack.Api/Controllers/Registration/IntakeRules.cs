@@ -36,7 +36,7 @@ public sealed record SeasonRequest(int Year, Guid? Revision, string? Title, Date
     string? PaperworkEmail, string? PaperworkHandoff, string? ReviewOwner, string? RetentionOwner, string? FirstPracticeDate = null);
 
 public sealed record ReviewRequest(Guid Id, Guid Revision, IntakeStatus Status, TransferStatus Transfer,
-    IntakePhotoConsent PhotoConsent, bool CompetitionReady);
+    IntakePhotoConsent PhotoConsent, bool CompetitionReady, bool? AddedToGameChanger = null, bool ConfirmEnrollmentChange = false);
 
 public static class IntakeRules
 {
@@ -267,43 +267,33 @@ public static class IntakeRules
 
     public static bool CanTransition(IntakeKind kind, IntakeStatus current, IntakeStatus next)
     {
-        if (kind == IntakeKind.Returning && next is IntakeStatus.PaperworkReceived or IntakeStatus.Interested or IntakeStatus.NotInterested)
-            return false;
-        if (current == next) return true;
-        if (next == IntakeStatus.NotInterested)
-            return current is IntakeStatus.New or IntakeStatus.FollowUp or IntakeStatus.Interested or IntakeStatus.Waitlisted
-                or IntakeStatus.Offered or IntakeStatus.PaperworkReceived;
-        if (next == IntakeStatus.Interested)
-            return current is IntakeStatus.New or IntakeStatus.FollowUp;
-        return (current, next) switch
-        {
-            (IntakeStatus.New or IntakeStatus.FollowUp or IntakeStatus.Interested or IntakeStatus.Waitlisted,
-                IntakeStatus.FollowUp or IntakeStatus.Waitlisted or IntakeStatus.Offered or IntakeStatus.Closed) => true,
-            (IntakeStatus.Offered, IntakeStatus.Enrolled) => kind == IntakeKind.Returning,
-            (IntakeStatus.Offered, IntakeStatus.PaperworkReceived or IntakeStatus.Waitlisted or IntakeStatus.Closed) => true,
-            (IntakeStatus.PaperworkReceived, IntakeStatus.Enrolled or IntakeStatus.Offered or IntakeStatus.Closed) => true,
-            (IntakeStatus.Enrolled, IntakeStatus.PaperworkReceived or IntakeStatus.Closed) => true,
-            (IntakeStatus.Closed or IntakeStatus.NotInterested, IntakeStatus.FollowUp) => true,
-            _ => false
-        };
+        return Enum.IsDefined(next) && (next != IntakeStatus.New || current == IntakeStatus.New)
+            && (kind != IntakeKind.Returning || next != IntakeStatus.PaperworkReceived);
     }
 
     public static void ApplyReview(RegistrationSubmission submission, ReviewRequest request)
     {
         var errors = new Dictionary<string, string[]>();
         if (!Enum.IsDefined(request.Status) || !CanTransition(submission.Kind, submission.Status, request.Status))
-            errors["status"] = ["Choose an available status transition."];
+            errors["status"] = ["Choose an available status."];
+        var enteringEnrollment = submission.Status != IntakeStatus.Enrolled && request.Status == IntakeStatus.Enrolled;
+        var leavingEnrollment = submission.Status == IntakeStatus.Enrolled && request.Status != IntakeStatus.Enrolled;
+        if ((enteringEnrollment || leavingEnrollment) && !request.ConfirmEnrollmentChange)
+            errors["confirmEnrollmentChange"] = [enteringEnrollment && submission.Kind == IntakeKind.Application
+                ? "Confirm required paperwork and applicable tuition have been verified."
+                : "Confirm this roster change."];
         if (!Enum.IsDefined(request.Transfer) || (submission.Kind == IntakeKind.Returning && request.Transfer != TransferStatus.NotNeeded))
             errors["transfer"] = ["Choose a valid transfer status."];
         if (!Enum.IsDefined(request.PhotoConsent))
             errors["photoConsent"] = ["Choose a valid photo consent status."];
-        if (request.CompetitionReady && (request.Status != IntakeStatus.Enrolled || request.Transfer == TransferStatus.NeedsReview))
+        if (request.CompetitionReady && !leavingEnrollment && (enteringEnrollment || request.Status != IntakeStatus.Enrolled || request.Transfer == TransferStatus.NeedsReview))
             errors["competitionReady"] = ["Enrollment and resolved transfer review are required before marking competition-ready."];
         ThrowErrors(errors);
         submission.Status = request.Status;
         submission.Transfer = request.Transfer;
         submission.PhotoConsent = request.PhotoConsent;
-        submission.CompetitionReady = request.CompetitionReady;
+        submission.CompetitionReady = !leavingEnrollment && request.CompetitionReady;
+        if (request.AddedToGameChanger is { } added) submission.AddedToGameChanger = added;
     }
 
     private static void ThrowErrors(Dictionary<string, string[]> errors)
