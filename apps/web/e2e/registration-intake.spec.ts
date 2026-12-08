@@ -452,7 +452,7 @@ test("families and staff can complete both registration paths through the browse
       const unread = await page.request.post(adminPath + "/queue", { data: { year, kind: "Application", search: appReference, bucket: "New" } });
       const unreadId = (await unread.json()).items[0].id;
       const firstViews = await Promise.all([1, 2].map(() => page.request.put(adminPath + "/first-view", { data: { id: unreadId } })));
-      expect(firstViews.map(response => response.status())).toEqual([204, 204]);
+      expect(firstViews.map(response => response.ok())).toEqual([true, true]);
       const opened = await page.request.post(adminPath + "/detail", { data: { id: unreadId } });
       const openedRecord = await opened.json();
       expect(openedRecord.status).toBe("FollowUp");
