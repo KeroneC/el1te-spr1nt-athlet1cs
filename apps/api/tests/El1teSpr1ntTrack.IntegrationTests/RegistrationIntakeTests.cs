@@ -297,7 +297,7 @@ public sealed class RegistrationIntakeTests
             => new(item.Id, item.Revision, status, transfer, IntakePhotoConsent.Declined, ready);
         IntakeRules.ApplyReview(item, Change(IntakeStatus.Offered));
         IntakeRules.ApplyReview(item, Change(IntakeStatus.PaperworkReceived));
-        IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled));
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled) with { ConfirmEnrollmentChange = true });
         Assert.Equal(IntakePhotoConsent.Declined, item.PhotoConsent);
         Assert.False(item.CompetitionReady);
         Assert.Throws<CmsRequestValidationException>(() => IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled, ready: true)));
@@ -318,9 +318,29 @@ public sealed class RegistrationIntakeTests
 
         Assert.Throws<CmsRequestValidationException>(() => IntakeRules.ApplyReview(returning, Change(returning, IntakeStatus.PaperworkReceived)));
         Assert.Throws<CmsRequestValidationException>(() => IntakeRules.ApplyReview(newcomer, Change(newcomer, IntakeStatus.Enrolled)));
-        IntakeRules.ApplyReview(returning, Change(returning, IntakeStatus.Enrolled));
+        IntakeRules.ApplyReview(returning, Change(returning, IntakeStatus.Enrolled) with { ConfirmEnrollmentChange = true });
         Assert.Equal(IntakeStatus.Enrolled, returning.Status);
         Assert.Equal(IntakePhotoConsent.NotRecorded, returning.PhotoConsent);
+    }
+
+    [Fact]
+    public void StaffCanCorrectStatusesWithoutChangingGameChangerOrRestoringReadiness()
+    {
+        var item = IntakeRules.Normalize(Request(), Season(), Now);
+        ReviewRequest Change(IntakeStatus status) =>
+            new(item.Id, item.Revision, status, TransferStatus.Cleared, IntakePhotoConsent.NotRecorded, false);
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.Waitlisted) with { AddedToGameChanger = true });
+        Assert.True(item.AddedToGameChanger);
+        Assert.False(item.CompetitionReady);
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled) with { ConfirmEnrollmentChange = true });
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled) with { CompetitionReady = true });
+        Assert.Throws<CmsRequestValidationException>(() => IntakeRules.ApplyReview(item, Change(IntakeStatus.FollowUp)));
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.FollowUp) with { ConfirmEnrollmentChange = true, CompetitionReady = true });
+        Assert.False(item.CompetitionReady);
+        Assert.True(item.AddedToGameChanger);
+        IntakeRules.ApplyReview(item, Change(IntakeStatus.Enrolled) with { ConfirmEnrollmentChange = true, AddedToGameChanger = false });
+        Assert.False(item.AddedToGameChanger);
+        Assert.False(item.CompetitionReady);
     }
 
     [Fact]

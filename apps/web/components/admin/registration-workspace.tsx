@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, Phone, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, MessageSquare, Phone, Search, SlidersHorizontal } from "lucide-react";
 import { RegistrationNavigation } from "./registration-navigation";
 import { AdminApiError } from "@/lib/admin/api-error";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
@@ -15,8 +15,8 @@ import { useAdminBackAction } from "./admin-back-action";
 import styles from "./registration-workspace.module.css";
 
 const statusLabels = {
-  New: "New", FollowUp: "Follow-up", Waitlisted: "Waitlisted", Offered: "Offered · paperwork pending",
-  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Closed", Interested: "Interested", NotInterested: "Not this season"
+  New: "New", FollowUp: "Needs follow-up", Waitlisted: "Awaiting family", Offered: "Spot offered",
+  PaperworkReceived: "Paperwork received", Enrolled: "Enrolled", Closed: "Archived", Interested: "Family interested", NotInterested: "Not this season"
 } as const;
 const transferLabels = { NeedsReview: "Needs transfer review", NotNeeded: "No transfer needed", Cleared: "Transfer cleared" } as const;
 const consentLabels = { NotRecorded: "Not recorded", Granted: "Granted", Declined: "Declined" } as const;
@@ -26,18 +26,21 @@ type Consent = keyof typeof consentLabels;
 type Kind = "Application" | "Returning";
 type View = Kind | "Settings";
 const buckets = {
-  FollowUp: { label: "Needs follow-up", statuses: ["New", "FollowUp"] },
-  Interested: { label: "Interested", statuses: ["Interested", "Waitlisted", "Offered", "PaperworkReceived"] },
+  New: { label: "New", statuses: ["New"] },
+  FollowUp: { label: "Needs follow-up", statuses: ["FollowUp"] },
+  AwaitingFamily: { label: "Awaiting family", statuses: ["Waitlisted"] },
+  Interested: { label: "Interested", statuses: ["Interested", "Offered", "PaperworkReceived"] },
   Enrolled: { label: "Enrolled", statuses: ["Enrolled"] },
   NotInterested: { label: "Not this season", statuses: ["NotInterested"] },
   Closed: { label: "Archive", statuses: ["Closed"] }
 } satisfies Record<string, { label: string; statuses: Status[] }>;
 type Bucket = keyof typeof buckets;
 type QueueView = Bucket | "AllActive";
-const queueLabel = (view: QueueView) => view === "AllActive" ? "All applications" : buckets[view].label;
-const inboxViews: QueueView[] = ["AllActive", "FollowUp", "Interested", "Enrolled", "NotInterested"];
+const queueLabel = (view: QueueView) => view === "AllActive" ? "All active" : buckets[view].label;
+const inboxViews: QueueView[] = ["AllActive", "New", "FollowUp", "AwaitingFamily", "Interested", "Enrolled", "NotInterested"];
 const bucketFor = (status: Status): Bucket => {
-  if (status === "New" || status === "FollowUp") return "FollowUp";
+  if (status === "Waitlisted") return "AwaitingFamily";
+  if (status === "New" || status === "FollowUp") return status;
   if (status === "NotInterested" || status === "Enrolled" || status === "Closed") return status;
   return "Interested";
 };
@@ -45,9 +48,13 @@ function ApplicationBadge({ status }: { status: Status }) {
   const key = bucketFor(status);
   return <span className={styles.badge} data-tone={key}>{key === "Closed" ? "Archived" : buckets[key].label}</span>;
 }
-type Activity = { changedAtUtc: string; leftVoicemail?: boolean };
-const stepNote: Record<Status,string> = { New: "Application received", FollowUp: "Follow-up pending", Interested: "Family confirmed interest",
-  Waitlisted: "On the waitlist", Offered: "Spot offered", PaperworkReceived: "Paperwork received", Enrolled: "On the roster",
+function RecordBadges({ record }: { record: Row }) {
+  return <span className={styles.badges}><ApplicationBadge status={record.status} />
+    {record.addedToGameChanger && <span className={styles.badge} data-tone="GameChanger">Added to GameChanger</span>}</span>;
+}
+type Activity = { changedAtUtc: string; leftVoicemail?: boolean; firstView?: boolean; gameChangerChangedTo?: boolean | null };
+const stepNote: Record<Status,string> = { New: "Not yet opened", FollowUp: "Club owes the next action", Interested: "Family interested",
+  Waitlisted: "Waiting for the family to respond", Offered: "Spot offered", PaperworkReceived: "Paperwork received", Enrolled: "On the roster",
   NotInterested: "Family declined for this season", Closed: "Previously closed" };
 function activityNote(row: Row, latest = row.lastReview) {
   const stamp = latest?.changedAtUtc ?? (row.status === "New" ? row.submittedAtUtc : null);
@@ -56,13 +63,6 @@ function activityNote(row: Row, latest = row.lastReview) {
   }).format(new Date(stamp)) : "");
 }
 
-const transitions: Record<Status, readonly Status[]> = {
-  New: ["FollowUp", "Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
-  FollowUp: ["Interested", "NotInterested", "Waitlisted", "Offered", "Closed"],
-  Interested: ["FollowUp", "NotInterested", "Waitlisted", "Offered", "Closed"], NotInterested: ["FollowUp"],
-  Waitlisted: ["FollowUp", "NotInterested", "Offered", "Closed"], Offered: ["PaperworkReceived", "Waitlisted", "NotInterested", "Closed"],
-  PaperworkReceived: ["Enrolled", "Offered", "NotInterested", "Closed"], Enrolled: ["PaperworkReceived", "Closed"], Closed: ["FollowUp"]
-};
 type Season = {
   year: number; revision: string; title: string; openingDate: string; endDate: string | null; firstPracticeDate: string | null;
   practiceLocation: string; practiceSchedule: string; fees: string; replyWindow: string; paperworkEmail: string;
@@ -71,8 +71,8 @@ type Season = {
 };
 type Count = { seasonYear: number; channel: "Direct" | "Facebook" | "Instagram"; visits: number; applications: number; returning: number; enrolled: number };
 export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[]; canUseTools?: boolean };
-type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string; lastReview?: Activity | null };
-type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean };
+type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string; lastReview?: Activity | null; addedToGameChanger?: boolean };
+type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean; addedToGameChanger?: boolean; confirmEnrollmentChange?: boolean };
 type Detail = Row & Review & RegistrationReviewDetailsRecord & {
   seasonYear: number; revision: string;
   history: (Review & Activity & { reviewer: string | null; changedByUserId: string })[];
@@ -92,13 +92,17 @@ const secondary = `${baseButton} bg-slate-100 text-track-ink enabled:hover:bg-sl
 const destructive = `${baseButton} border border-red-700 bg-white text-red-800 enabled:hover:bg-red-50`;
 const panel = "min-w-0 space-y-4 rounded-2xl bg-white p-4 sm:p-5";
 const date = (value: string) => new Date(value).toLocaleString();
+const guardianPhone = (value?: string | null) => {
+  const input = value?.trim() ?? "";
+  if (!/^\+?[\d ().-]+$/.test(input)) return null;
+  const digits = input.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15 ? (input.startsWith("+") ? "+" : "") + digits : null;
+};
 const hasFilters = ({ search, status, transfer }: FilterValues) => Boolean(search.trim() || status || transfer);
-const statusLabel = (status: Status, kind: Kind) => status === "Offered" && kind === "Returning" ? "Offered" : statusLabels[status];
-const statusOptions = (statuses: readonly Status[], kind: Kind) => statuses.map(status => [status, statusLabel(status, kind)] as const);
-const nextStatuses = (status: Status, kind: Kind): readonly Status[] =>
-  kind === "Application" ? transitions[status] :
-    status === "Offered" ? ["Enrolled", "Waitlisted", "Closed"] :
-      transitions[status].filter(value => !["PaperworkReceived", "Interested", "NotInterested"].includes(value));
+const workflow: Status[] = ["New", "FollowUp", "Waitlisted", "Interested", "Offered", "PaperworkReceived", "Enrolled", "NotInterested", "Closed"];
+const statusOptions = (statuses: readonly Status[], kind: Kind) => statuses.filter(status => kind !== "Returning" || status !== "PaperworkReceived")
+  .map(status => [status, statusLabels[status]] as const);
+const canQuickTriage = (status: Status) => status !== "Enrolled" && status !== "Closed";
 const eligible = (review: Review) => review.status === "Enrolled" && review.transfer !== "NeedsReview";
 const noticeFrom = (error: unknown, fallback: string): Notice => error instanceof AdminApiError
   ? { message: error.message, referenceId: error.referenceId, errors: error.fieldErrors }
@@ -177,7 +181,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
     const controller = new AbortController();
     void call<Queue>("queue", "POST", {
       ...filters, year: currentYear, kind: view, status: filters.status || null, transfer: filters.transfer || null,
-      bucket: view === "Application" ? bucket : null
+      bucket
     }, controller.signal).then(data => {
       if (!controller.signal.aborted) {
         setQueue({ state: "ready", data });
@@ -245,23 +249,28 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
   }
   function showDetail(item: Detail) {
     setDetail(item);
-    setDraft({ status: item.status, transfer: item.transfer, photoConsent: item.photoConsent, competitionReady: item.competitionReady });
+    setDraft({ status: item.status, transfer: item.transfer, photoConsent: item.photoConsent, competitionReady: item.competitionReady, addedToGameChanger: item.addedToGameChanger ?? false });
   }
   function changeDraft(change: Partial<Review>) {
     setDraft(previous => {
       if (!previous) return previous;
-      const next = { ...previous, ...change };
+      const next = { ...previous, ...change, ...(change.status && change.status !== previous.status ? { confirmEnrollmentChange: false } : {}) };
       return eligible(next) ? next : { ...next, competitionReady: false };
     });
   }
   async function openDetail(id: string) {
     await action("queue", id, async () => {
-      const item = await call<Detail>("detail", "POST", { id });
+      let item = await call<Detail>("detail", "POST", { id });
+      if (item.status === "New") {
+        await call("first-view", "PUT", { id });
+        retryQueue();
+        item = await call<Detail>("detail", "POST", { id });
+      }
       focusRow.current = id;
       setConflict(null);
       tell("review");
       showDetail(item);
-    }, "Couldn’t load this record. Try opening it again.");
+    }, "Couldn’t open this record. Refresh the queue before trying again.");
   }
   function chooseBucket(next: QueueView) {
     if (next === bucket) return;
@@ -467,19 +476,22 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       {!hasHeaderBack && <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}>
         <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
       <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
-      {detail.kind === "Application" && <div className={styles.activity}>
-        <ApplicationBadge status={detail.status} /><span>{activityNote(detail, detail.history[0])}</span>
-      </div>}
+      <div className={styles.activity}>
+        <RecordBadges record={detail} /><span>{activityNote(detail, detail.history[0])}</span>
+      </div>
       <div className={styles.contact}>
         <div><p>Parent or guardian</p><strong>{detail.guardianName || "Primary contact"}</strong></div>
         <div className={styles.contactActions} role="group" aria-label="Contact parent or guardian">
-          {detail.guardianPhone && <a className={secondary} href={`tel:${detail.guardianPhone.replace(/[^\d+]/g, "")}`}><Phone size={16} aria-hidden="true" />Call</a>}
+          {guardianPhone(detail.guardianPhone) && <>
+            <a className={secondary} href={`tel:${guardianPhone(detail.guardianPhone)}`}><Phone size={16} aria-hidden="true" />Call</a>
+            <a className={secondary} href={`sms:${guardianPhone(detail.guardianPhone)}`}><MessageSquare size={16} aria-hidden="true" />Text</a>
+          </>}
           <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
         </div>
       </div>
-      {detail.kind === "Application" && bucketFor(detail.status) === "FollowUp" && <fieldset className={styles.quickActions}
+      {detail.status === "FollowUp" && <fieldset className={styles.quickActions}
         disabled={Boolean(pending) || conflict === "record" || draft.status !== detail.status || draft.transfer !== detail.transfer ||
-          draft.photoConsent !== detail.photoConsent || draft.competitionReady !== detail.competitionReady}>
+          draft.photoConsent !== detail.photoConsent || draft.competitionReady !== detail.competitionReady || draft.addedToGameChanger !== (detail.addedToGameChanger ?? false)}>
         <legend className="sr-only">Family follow-up</legend>
         <button type="button" className={secondary} onClick={() => void triage(detail, "FollowUp", true)}>Log voicemail</button>
         <button type="button" className={secondary} onClick={() => void triage(detail, "Interested")}>Mark interested</button>
@@ -487,8 +499,8 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={Boolean(pending) || conflict === "record"}>
           <legend className="sr-only">Review update</legend>
-          <SelectField label={detail.kind === "Returning" ? "Check-in status" : "Application workflow step"} name="status"
-            value={draft.status} options={statusOptions([detail.status, ...nextStatuses(detail.status, detail.kind)], detail.kind)}
+          <SelectField label="Status" name="status"
+            value={draft.status} options={statusOptions(workflow.filter(status => status !== "New" || detail.status === "New"), detail.kind)}
             onChange={event => changeDraft({ status: event.target.value as Status })} error={reviewError("status")} />
           {detail.kind === "Application" && <>
             <SelectField label="Transfer review" name="transfer" value={draft.transfer} options={Object.entries(transferLabels)}
@@ -496,13 +508,23 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
             <SelectField label="Optional photo consent" name="photoConsent" value={draft.photoConsent} options={Object.entries(consentLabels)}
               onChange={event => changeDraft({ photoConsent: event.target.value as Consent })} error={reviewError("photoConsent")} />
           </>}
+          {(detail.status === "Enrolled") !== (draft.status === "Enrolled") && <div className="sm:col-span-2">
+            <label className="flex min-h-11 items-center gap-3 font-bold"><input type="checkbox" name="confirmEnrollmentChange" required
+              checked={Boolean(draft.confirmEnrollmentChange)} onChange={event => changeDraft({ confirmEnrollmentChange: event.target.checked })} />
+              {draft.status !== "Enrolled" ? "Confirm removal from the season roster" : detail.kind === "Application"
+                ? "I verified required paperwork and applicable tuition" : "Confirm enrollment on the season roster"}</label>
+            {reviewError("confirmEnrollmentChange") && <p className="text-sm text-red-700">{reviewError("confirmEnrollmentChange")}</p>}
+          </div>}
+          <label className="flex min-h-11 items-center gap-3 font-bold"><input type="checkbox" name="addedToGameChanger"
+            className="h-5 w-5 shrink-0 accent-track-red" checked={Boolean(draft.addedToGameChanger)}
+            onChange={event => changeDraft({ addedToGameChanger: event.target.checked })} />Added to GameChanger</label>
           <div>
             <label className="flex min-h-11 items-center gap-3 font-bold"><input type="checkbox" name="competitionReady"
               className="h-5 w-5 shrink-0 accent-track-red" checked={draft.competitionReady && eligible(draft)}
-              disabled={!eligible(draft)} aria-describedby="competition-ready-help" aria-invalid={Boolean(reviewError("competitionReady"))}
+              disabled={!eligible(draft) || detail.status !== "Enrolled"} aria-describedby="competition-ready-help" aria-invalid={Boolean(reviewError("competitionReady"))}
               onChange={event => changeDraft({ competitionReady: event.target.checked })} />Competition-ready</label>
             <p id="competition-ready-help" className={`text-sm ${reviewError("competitionReady") ? "font-semibold text-red-700" : "text-slate-600"}`}>
-              {reviewError("competitionReady") ?? (!eligible(draft) ? "Enrollment and resolved transfer review are required before marking competition-ready." : "Mark only when all applicable requirements are confirmed.")}</p>
+              {reviewError("competitionReady") ?? (detail.status !== "Enrolled" || !eligible(draft) ? "Save enrollment and resolve any transfer review before marking competition-ready." : "Mark only when all applicable requirements are confirmed.")}</p>
           </div>
           <div className="sm:col-span-2"><button type="submit" className={`${primary} w-full sm:w-auto`}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
         </fieldset>
@@ -528,7 +550,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />
       </aside>}
       <div><h3 className="font-bold">Review history</h3>{detail.history.length ? <ol className="space-y-2">{detail.history.map((entry, index) =>
-        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {entry.leftVoicemail ? "Left voicemail" : statusLabel(entry.status, detail.kind)}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
+        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {entry.leftVoicemail ? "Left voicemail" : entry.firstView ? "First opened · Needs follow-up" : statusLabels[entry.status]}{entry.gameChangerChangedTo === true ? " · Added to GameChanger" : entry.gameChangerChangedTo === false ? " · Cleared GameChanger badge" : ""}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
     </section> : <>
       <h2 ref={queueHeading} tabIndex={-1} className="sr-only">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
       <form method="post" className={styles.searchForm}
@@ -547,8 +569,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         </div>
         <div id="registration-filter-options" className={styles.advanced} hidden={!filtersOpen}>
           <SelectField label="Status" name="queueStatus" value={draftFilters.status}
-            options={[["", "All statuses"], ...statusOptions(view === "Application" ? (bucket === "AllActive" ? (Object.keys(statusLabels) as Status[]).filter(s => s !== "Closed") : buckets[bucket].statuses) :
-              (Object.keys(statusLabels) as Status[]).filter(status => !["PaperworkReceived", "Interested", "NotInterested"].includes(status)), view)]}
+            options={[["", "All statuses"], ...statusOptions(bucket === "AllActive" ? workflow.filter(s => s !== "Closed") : buckets[bucket].statuses, view)]}
             onChange={event => setDraftFilters(previous => ({ ...previous, status: event.target.value }))} />
           {view === "Application" &&
             <SelectField label="Transfer review" name="queueTransfer" value={draftFilters.transfer}
@@ -561,17 +582,17 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           </div>
         </div>
       </form>
-      <div className={view === "Application" ? styles.inboxLayout : undefined}>
-      {view === "Application" && <nav className={styles.views} aria-label="Application queue">
+      <div className={styles.inboxLayout}>
+      <nav className={styles.views} aria-label={view === "Application" ? "Application queue" : "Returning queue"}>
         {inboxViews.map(key => <button type="button" key={key} data-tone={key} aria-pressed={bucket === key}
           disabled={Boolean(pending)} onClick={() => chooseBucket(key)}>{queueLabel(key)} {bucketCounts && <small>{bucketCounts[key]}</small>}</button>)}
         <button type="button" className={styles.archive} aria-pressed={bucket === "Closed"} disabled={Boolean(pending)}
           onClick={() => chooseBucket("Closed")}><Archive size={15} aria-hidden="true" />Archive</button>
-      </nav>}
+      </nav>
       <div className={styles.queueBody}><div className={styles.queueHead}>
-        {view === "Application" ? <>
+        <>
           <div className={`${styles.picker} ${styles.compactQueue}`}>
-            <label className="sr-only" htmlFor="application-queue-view">Application queue</label>
+            <label className="sr-only" htmlFor="application-queue-view">{view === "Application" ? "Application queue" : "Returning queue"}</label>
             <select id="application-queue-view" value={bucket} disabled={Boolean(pending)}
               onChange={event => chooseBucket(event.target.value as QueueView)}>
               {inboxViews.map(key => <option key={key} value={key}>{queueLabel(key)}{bucketCounts ? ` (${bucketCounts[key]})` : ""}</option>)}
@@ -580,9 +601,9 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
             <ChevronDown size={16} aria-hidden="true" />
           </div>
           <strong className={styles.wideQueueTitle}>{queueLabel(bucket)}</strong>
-        </> : <strong>Returning check-ins</strong>}
+        </>
         {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount}
-          data-repeated={view === "Application" && bucket !== "Closed" && Boolean(bucketCounts) && !hasFilters(filters)} role="status">
+          data-repeated={bucket !== "Closed" && Boolean(bucketCounts) && !hasFilters(filters)} role="status">
           {queue.data.count} {queue.data.count === 1 ? "record" : "records"}{hasFilters(filters) ? " · filtered" : ""}
         </span>}
       </div>
@@ -597,26 +618,26 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         {!!queue.data.items.length && <ul key={`${view}-${bucket}`} className={`${styles.records} ${styles.appear}`}>{queue.data.items.map(item => <li key={item.id} className={styles.record}>
           <div className={styles.recordLine}>
             <button type="button" className={styles.recordLink} aria-label={`Review ${item.athleteFirstName}`}
-              aria-describedby={view === "Application" ? `row-status-${item.id} row-note-${item.id}` : `row-note-${item.id}`}
+              aria-describedby={`row-status-${item.id} row-note-${item.id}`}
               ref={node => { if (node) rowButtons.current.set(item.id, node); else rowButtons.current.delete(item.id); }}
               disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>
               <span className={styles.initial} aria-hidden="true">{item.athleteFirstName.trim().slice(0, 1).toUpperCase()}</span>
-              <span className={styles.recordText}><strong>{item.athleteFirstName}</strong>
-                {view === "Application" && <span id={`row-status-${item.id}`}><ApplicationBadge status={item.status} /></span>}
-                <span id={`row-note-${item.id}`}>{pending === item.id ? "Opening review…" : view === "Application" ? activityNote(item) : statusLabel(item.status, view)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
+              <span className={styles.recordText} data-unread={item.status === "New"}><strong>{item.athleteFirstName}</strong>
+                <span id={`row-status-${item.id}`}><RecordBadges record={item} /></span>
+                <span id={`row-note-${item.id}`}>{pending === item.id ? "Opening review…" : activityNote(item)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
               </span>
               <ChevronRight size={16} aria-hidden="true" />
             </button>
-            {view === "Application" && (item.status === "NotInterested" || nextStatuses(item.status, view).some(status => status === "Interested" || status === "NotInterested")) &&
+            {canQuickTriage(item.status) &&
               <button type="button" className={styles.more} aria-label={`Actions for ${item.athleteFirstName}`} aria-expanded={rowActions === item.id}
                 aria-controls={rowActions === item.id ? `actions-${item.id}` : undefined} disabled={Boolean(pending)}
                 onClick={() => { setRowActions(rowActions === item.id ? null : item.id); setConfirmTriage(null); }}><Ellipsis size={20} aria-hidden="true" /></button>}
           </div>
-          {view === "Application" && rowActions === item.id && <div id={`actions-${item.id}`} className={styles.rowActions}>
-            {nextStatuses(item.status, view).includes("Interested") &&
+          {canQuickTriage(item.status) && rowActions === item.id && <div id={`actions-${item.id}`} className={styles.rowActions}>
+            {item.status !== "Interested" && item.status !== "NotInterested" &&
               <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName} interested`}
                 disabled={Boolean(pending)} onClick={() => void triage(item, "Interested")}>Interested</button>}
-            {bucketFor(item.status) === "FollowUp" && <button type="button" className={secondary} disabled={Boolean(pending)}
+            {(item.status === "New" || item.status === "FollowUp") && <button type="button" className={secondary} disabled={Boolean(pending)}
               onClick={() => void triage(item, "FollowUp", true)}>Log voicemail</button>}
             {confirmTriage === item.id ? <div className="space-y-2" role="group" aria-label="Confirm moving to Not this season">
               <p className="text-sm">Did the family say they won’t join this season? If they haven’t replied, keep them in Needs follow-up. No email will be sent.</p>
@@ -624,7 +645,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
                 <button type="button" className={destructive} disabled={Boolean(pending)} onClick={() => void triage(item, "NotInterested")}>Confirm move</button>
                 <button type="button" className={secondary} disabled={Boolean(pending)} onClick={() => setConfirmTriage(null)}>Cancel</button>
               </div>
-            </div> : nextStatuses(item.status, view).includes("NotInterested") &&
+            </div> : item.status !== "NotInterested" &&
               <button type="button" className={secondary} aria-label={`Mark ${item.athleteFirstName}: Not this season`}
                 disabled={Boolean(pending)} onClick={() => setConfirmTriage(item.id)}>Not this season</button>}
             {item.status === "NotInterested" &&

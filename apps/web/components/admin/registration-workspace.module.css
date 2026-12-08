@@ -95,6 +95,11 @@
 .badge[data-tone=FollowUp], .views button[data-tone=FollowUp] { --tone: #864706; --wash: #fff0dc; }
 .badge[data-tone=Interested], .views button[data-tone=Interested] { --tone: #205b90; --wash: #e6f2ff; }
 .badge[data-tone=Enrolled], .views button[data-tone=Enrolled] { --tone: #23643d; --wash: #e6f4ea; }
+.badge[data-tone=AwaitingFamily], .views button[data-tone=AwaitingFamily] { --tone: #643598; --wash: #f1e8fc; }
+.badge[data-tone=New], .views button[data-tone=New] { --tone: #273746; --wash: #ecf1f5; }
+.badge[data-tone=GameChanger] { --tone: #216063; --wash: #e4f4f3; }
+.badges { display: flex; gap: .25rem; flex-wrap: wrap; }
+.recordText[data-unread=true] > strong { font-weight: 800; }
 .workspace .badge { display: inline-flex; align-items: center; justify-self: start; gap: .35rem; border-radius: 2rem; padding: .15rem .5rem; font-weight: 650; font-size: .76rem; color: var(--tone); background: var(--wash); }
 .badge::before, .views button[data-tone]:not([data-tone=AllActive])::before { content: ""; width: .45rem; height: .45rem; flex: 0 0 .45rem; background: var(--tone); border-radius: 100%; }
 .views button[aria-pressed=true]::before { box-shadow: 0 0 0 1px #fff; }
@@ -115,13 +120,13 @@
 .reviewTitle { scroll-margin-top: 4.5rem; overflow-wrap: anywhere; font-size: 1.5rem; font-weight: 730; line-height: 1.15; }
 .reviewTitle span { display: block; font-size: .82rem; color: var(--workspace-muted); font-weight: 500; margin-top: .3rem; }
 .contact { display: grid; align-items: center; gap: .5rem; padding: .65rem; background: #f5f5f7; border-radius: .95rem; overflow-wrap: anywhere; }
-.contactActions { display: flex; gap: .5rem; }
+.contactActions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .contactActions a { flex: 1; white-space: nowrap; }
 @media (min-width: 36rem) {
   .contact { grid-template-columns: minmax(0, 1fr) auto; }
 }
 .contact p { color: var(--workspace-muted); font-size: .76rem; }
-.contact a { padding-inline: .65rem; background: #fff; }
+.contact a { padding-inline: .45rem; gap: .3rem; background: #fff; }
 .reviewForm { padding: .85rem; border-radius: .95rem; background: #f5f5f7; }
 .workspace :is(.reviewForm, .advanced) :is(select, textarea, input:not([type="checkbox"])) { border-radius: .65rem; border-color: #dce0e6; }
 .details { padding: 0 .65rem; border-block: 1px solid var(--workspace-line); }

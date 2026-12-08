@@ -68,8 +68,10 @@ try {
           await page.getByRole("button",{name:"Review Jordan",exact:true}).click();
           const actions = page.getByRole("group",{name:"Contact parent or guardian"});
           const call = await actions.getByRole("link",{name:"Call"}).boundingBox({timeout:10000});
+          const text = await actions.getByRole("link",{name:"Text"}).boundingBox();
           const email = await actions.getByRole("link",{name:"Email"}).boundingBox();
-          assert(call && email && Math.abs(call.y-email.y) < 2,"Call and Email should share a row");
+          assert(call && text && email && Math.abs(call.y-text.y) < 2 && Math.abs(call.y-email.y) < 2,
+            "Call, Text, and Email should share a row");
           await page.screenshot({path:path.join(output,mode+"_registration-record.png"),animations:"disabled"});
           await page.getByRole("button",{name:"Back to queue"}).click();
           await page.getByRole("button",{name:"Review Jordan",exact:true}).waitFor();

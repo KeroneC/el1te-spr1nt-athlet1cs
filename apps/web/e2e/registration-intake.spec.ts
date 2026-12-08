@@ -10,7 +10,7 @@ const responsiveWidths = [340, 390, 768, 1440];
 const referencePattern = /^EL-[A-F0-9]{16}$/;
 const guardianEmail = "synthetic-registration@example.test";
 const sqlTag = "@registration-sql";
-const paginationApplications = 21;
+const paginationApplications = 22;
 const mailRoot = path.resolve(process.cwd(), "../../artifacts/e2e/mail");
 const alertRecipients = ["registration-alert-club@example.test", "registration-alert-reviewer@example.test", "registration-alert-ops@example.test"];
 const seasonYear = (retry: number) => new Date().getUTCFullYear() + 1 + retry;
@@ -394,9 +394,10 @@ test("families and staff can complete both registration paths through the browse
       await expect(page.getByText("ESA-1234567890ABCDEF", { exact: true })).toBeVisible();
       await page.unroute("**" + adminPath + "/queue");
       await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
-      await expect(page.getByRole("button", { name: "Review Jordan" })).toBeVisible();
+      const newestRow = page.getByRole("button", { name: /^Review PageTest\d{2}$/ }).first();
+      await expect(newestRow).toContainText("New");
       await expect(page.getByLabel("Status", { exact: true })).toBeHidden();
-      const firstRow = await page.getByRole("button", { name: "Review Jordan" }).boundingBox();
+      const firstRow = await newestRow.boundingBox();
       expect(firstRow!.y + firstRow!.height).toBeLessThan(620);
       await page.getByRole("button", { name: "Filters", exact: true }).click();
 
@@ -422,10 +423,11 @@ test("families and staff can complete both registration paths through the browse
       const pagination = page.getByRole("navigation", { name: "Registration queue pages" });
       await pagination.getByRole("button", { name: "Next" }).click();
       await expect(pagination.getByText("Page 2 of 2", { exact: true })).toBeVisible();
-      const secondPageRow = page.getByRole("button", { name: /^Review PageTest\d{2}$/ });
+      const secondPageRow = page.getByRole("button", { name: /^Review PageTest\d{2}$/ }).last();
       const rowName = await secondPageRow.getAttribute("aria-label");
       expect(rowName).toMatch(/^Review PageTest\d{2}$/);
       await secondPageRow.click();
+      await expect(page.getByText("First opened · Needs follow-up", { exact: false })).toBeVisible();
       const headerBack = page.locator(".el1te-staff-shell header").getByRole("button", { name: "Back to queue" });
       await expect(headerBack).toBeVisible();
       await headerBack.click();
@@ -433,13 +435,31 @@ test("families and staff can complete both registration paths through the browse
       await expect(page.getByLabel("Status", { exact: true })).toHaveValue("New");
       await expect(page.getByLabel("Transfer review", { exact: true })).toHaveValue("NotNeeded");
       await expect(pagination.getByText("Page 2 of 2", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: rowName!, exact: true })).toBeFocused();
+      await expect(page.getByRole("button", { name: rowName!, exact: true })).toHaveCount(0);
+      await expect(queueHeading).toBeFocused();
+      const viewedQueue = await page.request.post(adminPath + "/queue", { data: {
+        year, kind: "Application", search: rowName!.replace("Review ", ""), bucket: "FollowUp"
+      } });
+      const viewedId = (await viewedQueue.json()).items[0].id;
+      const viewedDetail = await page.request.post(adminPath + "/detail", { data: { id: viewedId } });
+      expect((await viewedDetail.json()).history.filter((entry: { firstView?: boolean }) => entry.firstView)).toHaveLength(1);
       await pagination.getByRole("button", { name: "Previous" }).click();
       await expect(pagination.getByText("Page 1 of 2", { exact: true })).toBeVisible();
       await clearFilters.click();
       await search.fill(appReference);
       await applyFilters.click();
       expect(page.url()).not.toContain(appReference);
+      const unread = await page.request.post(adminPath + "/queue", { data: { year, kind: "Application", search: appReference, bucket: "New" } });
+      const unreadId = (await unread.json()).items[0].id;
+      const firstViews = await Promise.all([1, 2].map(() => page.request.put(adminPath + "/first-view", { data: { id: unreadId } })));
+      expect(firstViews.map(response => response.ok())).toEqual([true, true]);
+      const opened = await page.request.post(adminPath + "/detail", { data: { id: unreadId } });
+      const openedRecord = await opened.json();
+      expect(openedRecord.status).toBe("FollowUp");
+      expect(openedRecord.history.filter((entry: { firstView?: boolean }) => entry.firstView)).toHaveLength(1);
+      // Refresh after the separate reviewer requests so row actions use the new revision.
+      await applyFilters.click();
+      await expect(page.getByRole("button", { name: "Review Jordan", exact: true })).toContainText("Needs follow-up");
       await page.getByRole("button", { name: "Actions for Jordan", exact: true }).click();
       await page.getByRole("button", { name: "Log voicemail", exact: true }).click();
       await expect(page.getByText("Voicemail logged. Still needs follow-up.")).toBeVisible();
@@ -465,7 +485,8 @@ test("families and staff can complete both registration paths through the browse
       await buckets.selectOption("FollowUp");
       await page.getByRole("button", { name: "Review Jordan", exact: true }).click();
 
-      const applicationStatus = page.getByLabel("Application workflow step", { exact: true });
+      const applicationStatus = page.getByLabel("Status", { exact: true });
+      await expect(page.getByRole("link", { name: "Text", exact: true })).toHaveAttribute("href", /^sms:\+?\d+$/);
       const transfer = page.getByLabel("Transfer review", { exact: true });
       const photoConsent = page.getByLabel("Optional photo consent", { exact: true });
       const ready = page.getByRole("checkbox", { name: "Competition-ready" });
@@ -480,6 +501,11 @@ test("families and staff can complete both registration paths through the browse
       await checkLayout(page, page.getByRole("button", { name: "Save review" }));
       await checkA11y(page, "main");
 
+      await applicationStatus.selectOption("Waitlisted");
+      await page.getByRole("checkbox", { name: "Added to GameChanger" }).check();
+      await saveReview(page);
+      await expect(page.locator('[data-tone="AwaitingFamily"]', { hasText: "Awaiting family" })).toBeVisible();
+      await expect(page.locator('[data-tone="GameChanger"]')).toHaveText("Added to GameChanger");
       await applicationStatus.selectOption("Offered");
       await saveReview(page);
       await expect(page.getByRole("heading", { name: "Paperwork follow-up for staff" })).toBeVisible();
@@ -523,9 +549,10 @@ test("families and staff can complete both registration paths through the browse
       await applicationStatus.selectOption("Enrolled");
       await expect(ready).toBeDisabled();
       await expect(ready).not.toBeChecked();
+      await page.getByRole("checkbox", { name: "I verified required paperwork and applicable tuition" }).check();
       await saveReview(page); // Enrollment itself does not depend on photo consent or transfer.
       const unresolved = await detail();
-      expect(unresolved).toMatchObject({ status: "Enrolled", transfer: "NeedsReview", photoConsent: "Declined", competitionReady: false });
+      expect(unresolved).toMatchObject({ status: "Enrolled", transfer: "NeedsReview", photoConsent: "Declined", competitionReady: false, addedToGameChanger: true });
       expect((await page.request.put(adminPath + "/review", { data: {
         id, revision: unresolved.revision, status: "Enrolled", transfer: "NeedsReview", photoConsent: "Declined", competitionReady: true
       } })).status()).toBe(400);
@@ -540,12 +567,13 @@ test("families and staff can complete both registration paths through the browse
       await headerBack.click();
       await page.getByRole("button", { name: "Returning Check-Ins", exact: true }).click();
       await page.getByRole("button", { name: "Review Morgan" }).click();
-      const returningStatus = page.getByLabel("Check-in status");
+      const returningStatus = page.getByLabel("Status", { exact: true });
       await returningStatus.selectOption("Offered");
       await saveReview(page);
       await expect(returningStatus.getByRole("option", { name: "Paperwork received" })).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "Paperwork follow-up for staff" })).toHaveCount(0);
       await returningStatus.selectOption("Enrolled");
+      await page.getByRole("checkbox", { name: "Confirm enrollment on the season roster" }).check();
       await page.route("**" + adminPath + "/detail", route => route.fulfill({ status: 503, json: { message: "Synthetic follow-up read error" } }));
       await page.getByRole("button", { name: "Save review" }).click();
       await expect(page.getByText(/review saved/i)).toBeVisible();
