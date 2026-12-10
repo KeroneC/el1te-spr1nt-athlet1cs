@@ -28,10 +28,18 @@ createServer((req,res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
   const json = (status, value) => { res.writeHead(status, {"Content-Type":"application/json","Cache-Control":"no-store"}); res.end(JSON.stringify(value)); };
   if (req.headers.authorization !== "Bearer local-visual-fixture") return json(401,{});
-  if (req.method === "POST" && path === "/api/admin/registration/queue") return json(200,{items:[athlete],count:1,page:1,totalPages:1,bucketCounts:{AllActive:1,New:0,FollowUp:1,AwaitingFamily:0,Interested:0,NotInterested:0,Enrolled:0,Closed:0}});
+  if (req.method === "POST" && path === "/api/admin/registration/queue") return json(200,{items:[athlete],count:1,page:1,totalPages:1,bucketCounts:{AllActive:1,New:0,FollowUp:1,AwaitingFamily:0,Interested:0,NotInterested:0,Enrolled:0,Closed:0,Duplicates:0}});
   if (req.method === "POST" && path === "/api/admin/registration/detail") return json(200,{ ...athlete, athleteLastName:"Example",guardianName:contact.name,guardianEmail:contact.email,guardianPhone:contact.phone,history:[],seasonYear:2027 });
   if (req.method !== "GET") return json(405,{message:"Read-only visual fixture"});
   if (path === "/api/auth/me") return json(200,{...common,role:"SuperAdmin",firstName:"Demo",displayName:"Demo Staff"});
+  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season],contacts:[
+    {id:"example",athleteKey:"fictional-1",athleteName:"Jordan Example",contactName:"Avery Example",email:"avery@example.test",active:true,suppressed:false}
+  ]});
+  if (path === "/api/admin/club/approvers") return json(200,[{id:"example",name:"Demo Staff",boosterApprover:true}]);
+  if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:false,approver:true,booster:false,announcements:[
+    {id:"example",subject:"Spring volunteer check-in",body:"Please check the schedule before practice.",seasonYear:2027,
+      boosterSubmitted:true,previewRecipientCount:1}
+  ]});
   if (path === "/api/admin/registration/seasons") return json(200,{seasons:[season],counts:[],closeoutEligibleYears:[],canUseTools:true});
   if (path === "/api/admin/registration/tools") return json(200,{allowed:true,canManage:true,emailEnabled:false,exportEnabled:false,activeYear:2027});
   if (path === "/api/admin/registration/dashboard") return json(200,{year:2027,intake:"Open",needsFollowUp:1,applications:3,returning:1,enrolled:2});

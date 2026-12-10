@@ -60,7 +60,7 @@ try {
         if (standalone) assert(await page.evaluate(()=>matchMedia("(display-mode: standalone)").matches),"standalone media not applied");
         const dims = await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,client:document.documentElement.clientWidth}));
         assert(dims.scroll<=width+1 && dims.client<=width+1,JSON.stringify(dims));
-        if(!auth) assert.equal(await page.getByRole("navigation",{name:"Admin navigation",exact:true}).isVisible(),width>=640,"rail visibility");
+        if(!auth) assert.equal(await page.getByRole("navigation",{name:"Admin navigation",exact:true}).isVisible(),width>=640 && url!=="/admin/boosters","rail visibility");
         if(url==="/admin/registration") await page.getByRole("button",{name:"Review Jordan",exact:true}).waitFor({timeout:15000});
         const key=url.replace(/^\/admin\/?/,"").replaceAll("/","-").replace("?view=","-")||"dashboard";
         await page.screenshot({path:path.join(output,mode+"_"+key+".png"),animations:"disabled"});
