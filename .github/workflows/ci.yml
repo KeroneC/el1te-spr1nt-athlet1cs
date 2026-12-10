@@ -220,7 +220,17 @@ jobs:
         working-directory: apps/web
         env:
           DEBUG: pw:webserver
-        run: npm run test:e2e
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/general
+        run: npm run test:e2e -- --grep-invert "@registration-sql"
+
+      - name: Rehearse registration and Booster workflow on a fresh API process
+        working-directory: apps/web
+        env:
+          DEBUG: pw:webserver
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/registration
+        # Leave the real invitation rate limits in place. A fresh process keeps
+        # the earlier invitation tests from sharing this rehearsal's quota.
+        run: npm run test:e2e -- --grep "@registration-sql"
 
       - name: Upload Playwright report
         if: always()
