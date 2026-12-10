@@ -11,7 +11,7 @@ import type { FieldErrors } from "@/lib/admin/validation";
 import { SupportReference } from "@/components/shared/support-reference";
 import { validSupportReference } from "@/lib/observability/support-reference";
 
-const roles = [["Admin", "Admin"], ["SuperAdmin", "SuperAdmin"]] as const;
+const roles = [["Admin", "Admin"], ["SuperAdmin", "SuperAdmin"], ["Booster", "Booster (announcements only)"]] as const;
 
 export function InviteAdminForm() {
   const mutation = useAdminMutation<AdminInvitationCreated>();
@@ -110,6 +110,6 @@ function validateInvitation(request: { firstName: string; lastName: string; emai
   if (!request.firstName) errors.firstName = ["First name is required."];
   if (!request.lastName) errors.lastName = ["Last name is required."];
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.email)) errors.email = ["Enter a valid email address."];
-  if (request.role !== "Admin" && request.role !== "SuperAdmin") errors.role = ["Choose a valid role."];
+  if (!["Admin", "SuperAdmin", "Booster"].includes(request.role)) errors.role = ["Choose a valid role."];
   return errors;
 }

@@ -14,14 +14,15 @@ export function DELETE(request: Request, context: Context) { return proxy(reques
 async function proxy(request: Request, context: Context, method: "POST" | "PUT" | "DELETE") {
   const { path } = await context.params;
   if (!isAllowedAdminMutation(path, method)) return NextResponse.json({ message: "The requested admin operation is not available." }, { status: 404 });
-  const registration = path[0] === "registration";
+  const registration = path[0] === "registration" || path[0] === "club";
+  const maxBody = path[0] === "club" && path[1].startsWith("import-") ? 155_000 : 8192;
   const privateHeaders = registration ? { "Cache-Control": "private, no-store" } : undefined;
   if (registration && (request.headers.get("sec-fetch-site") === "cross-site" ||
       !request.headers.get("content-type")?.toLowerCase().startsWith("application/json")))
     return NextResponse.json({ message: "The request could not be completed." }, { status: 400, headers: privateHeaders });
   try {
     const body = await readAdminMutationBody(request, method);
-    if (registration && (body?.length ?? 0) > 8192)
+    if (registration && new TextEncoder().encode(body ?? "").length > maxBody)
       return NextResponse.json({ message: "The request is too large." }, { status: 413, headers: privateHeaders });
     const result = await adminApiFetch<unknown>(`/api/admin/${path.map(encodeURIComponent).join("/")}`, { method, body });
     return method === "DELETE" ? new NextResponse(null, { status: 204 }) : NextResponse.json(result, { status: method === "POST" && !registration ? 201 : 200, headers: privateHeaders });
@@ -35,7 +36,7 @@ async function proxy(request: Request, context: Context, method: "POST" | "PUT" 
 async function proxyRead(request: Request, context: Context) {
   const { path } = await context.params;
   if (!isAllowedAdminRead(path)) return NextResponse.json({ message: "The requested admin operation is not available." }, { status: 404 });
-  const registration = path[0] === "registration";
+  const registration = path[0] === "registration" || path[0] === "club";
   const privateHeaders = registration ? { "Cache-Control": "private, no-store" } : undefined;
   try {
     const search = registration ? "" : new URL(request.url).search;

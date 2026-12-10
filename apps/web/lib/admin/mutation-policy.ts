@@ -1,11 +1,14 @@
-const resources = new Set(["events", "coaches", "hall-of-fame-inductees", "all-americans", "sponsors", "faqs", "content-blocks", "site-settings", "contact-submissions", "media", "gallery-albums", "users", "invitations", "store", "registration"]);
+const resources = new Set(["events", "coaches", "hall-of-fame-inductees", "all-americans", "sponsors", "faqs", "content-blocks", "site-settings", "contact-submissions", "media", "gallery-albums", "users", "invitations", "store", "registration", "club"]);
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function isAllowedAdminMutation(path: string[], method: "POST" | "PUT" | "DELETE"): boolean {
   const [resource, id, action] = path;
   if (!resources.has(resource)) return false;
+  if (resource === "club") return path.length === 2 && (method === "PUT"
+    ? ["roster-contact", "announcement-draft", "announcement-action", "approvers"].includes(id)
+    : method === "POST" && ["import-preview", "import-confirm"].includes(id));
   if (resource === "registration") return path.length === 2 &&
-    (method === "PUT" ? ["season", "opening", "review", "triage", "first-view", "tools-team"].includes(id) :
+    (method === "PUT" ? ["season", "opening", "review", "triage", "first-view", "correction", "tools-team"].includes(id) :
       method === "POST" && ["queue", "detail", "closeout", "update-preview", "update-send", "export-preview", "export-download"].includes(id));
   if (resource === "store") return isAllowedStoreMutation(path.slice(1), method);
   if (resource === "media") {
@@ -62,6 +65,7 @@ function isAllowedStoreMutation(path: string[], method: "POST" | "PUT" | "DELETE
 }
 
 export function isAllowedAdminRead(path: string[]): boolean {
+  if (path[0] === "club") return path.length === 2 && ["roster", "announcements", "approvers"].includes(path[1]);
   if (path[0] === "all-americans") return path.length === 1 || (path.length === 2 && idPattern.test(path[1] ?? ""));
   if (path[0] === "registration") return path.length === 2 && ["seasons", "tools", "tools-team", "updates"].includes(path[1]);
   if (path[0] !== "store") return false;

@@ -102,7 +102,7 @@ async function applicationAlerts(existingFiles: Set<string>) {
 }
 
 test("families and staff can complete both registration paths through the browser", { tag: sqlTag }, async ({ page, family }, testInfo) => {
-  test.setTimeout(175_000);
+  test.setTimeout(230_000);
   page.setDefaultTimeout(15_000);
   family.setDefaultTimeout(15_000);
   const currentYear = new Date().getUTCFullYear();
@@ -586,6 +586,21 @@ test("families and staff can complete both registration paths through the browse
     });
 
     await test.step("only designated staff can export and an update is queued once for a sibling household", async () => {
+      const contacts = [
+        { athleteKey: "gc-fixture-1", athleteName: "Jordan Fixture", contactName: "Guardian Fixture", email: guardianEmail, registrationReference: appReference },
+        { athleteKey: "gc-fixture-2", athleteName: "Morgan Fixture", contactName: "Guardian Fixture", email: guardianEmail.toUpperCase() },
+        { contactName: "Staff Fixture", email: "roster-staff@example.test" }
+      ];
+      const rosterPreview = await page.request.post("/api/admin/club/import-preview", { data: { year, contacts } });
+      expect(rosterPreview.ok(), await rosterPreview.text()).toBe(true);
+      const staged = await rosterPreview.json();
+      expect(staged).toMatchObject({ additions: 3, matches: 0, issues: [] });
+      const imported = await page.request.post("/api/admin/club/import-confirm", {
+        data: { year, contacts, confirmed: true, preview: staged.preview }
+      });
+      expect(imported.ok(), await imported.text()).toBe(true);
+      const repeated = await page.request.post("/api/admin/club/import-preview", { data: { year, contacts } });
+      expect(await repeated.json()).toMatchObject({ additions: 0, matches: 3, issues: [] });
       const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
       expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
       const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
@@ -635,6 +650,99 @@ test("families and staff can complete both registration paths through the browse
         await grant(false);
       }
       expect((await page.request.post(adminPath + "/export-preview", { data: { kind: "AthleticRoster" } })).status()).toBe(403);
+    });
+
+    await test.step("Booster access is isolated and sending requires approval of the current draft", async () => {
+      const email = `e2e-booster-${crypto.randomUUID()}@example.test`;
+      const password = "SyntheticBooster!2027";
+      const invite = await page.request.post("/api/admin/invitations", { data: { firstName: "Test", lastName: "Booster", email, role: "Booster" } });
+      expect(invite.ok(), await invite.text()).toBe(true);
+      const booster = await family.newPage();
+      await booster.goto((await invite.json()).invitationUrl);
+      await booster.getByLabel("Create password").fill(password);
+      await booster.getByLabel("Confirm password").fill(password);
+      await booster.getByRole("button", { name: "Accept invitation" }).click();
+      await booster.getByRole("link", { name: "Continue to sign in" }).click();
+      await booster.getByLabel("Email").fill(email);
+      await booster.locator("#password").fill(password);
+      await booster.getByRole("button", { name: "Sign in" }).click();
+      await expect(booster).toHaveURL(/\/admin\/boosters$/);
+      for (const endpoint of ["/api/admin/club/roster", adminPath + "/seasons", "/api/admin/store/dashboard"])
+        expect((await booster.request.get(endpoint)).status()).toBe(403);
+      await booster.goto("/admin/registration");
+      await expect(booster).toHaveURL(/\/admin\/boosters$/);
+      const approveList = await page.request.get("/api/admin/club/approvers");
+      const rosterApprovers = await approveList.json() as {id:string; name:string}[];
+      const actor = rosterApprovers.find(x => x.name === "E2E Admin");
+      expect(actor).toBeDefined();
+      expect((await page.request.put("/api/admin/club/approvers", {data:{id:actor!.id,enabled:true}})).ok()).toBe(true);
+      const announcements = "/api/admin/club/announcements";
+      const draft = "/api/admin/club/announcement-draft";
+      const action = "/api/admin/club/announcement-action";
+      const submitted = await booster.request.put(draft, {data:{subject:"Synthetic Booster notice",body:"A fictional event update.",submit:true}});
+      expect(submitted.ok(), await submitted.text()).toBe(true);
+      const {id} = await submitted.json();
+      const state = async () => {
+        const response = await booster.request.get(announcements);
+        const raw = await response.text();
+        expect(response.ok(), raw).toBe(true);
+        expect(raw).not.toContain(guardianEmail);
+        const workspace = JSON.parse(raw);
+        expect(workspace.count).toBe(1);
+        return workspace.announcements.find((row:{ id:string }) => row.id === id);
+      };
+      let message = await state();
+      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).status()).toBe(403);
+      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(403);
+      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
+      message = await state();
+      expect(message.approvedAtUtc).toBeTruthy();
+      expect((await booster.request.put(draft, {data:{id,revision:message.boosterRevision,subject:message.subject,body:"Edited fictional message.",submit:true}})).ok()).toBe(true);
+      message = await state();
+      expect(message.approvedAtUtc).toBeNull();
+      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
+      message = await state();
+      const changeContacts = [{athleteKey:"gc-fixture-3",athleteName:"New Fixture",contactName:"Other Guardian",email:"second-booster-household@example.test"}];
+      const newPreview = await page.request.post("/api/admin/club/import-preview",{data:{year,contacts:changeContacts}});
+      expect((await page.request.post("/api/admin/club/import-confirm",{data:{
+        year, contacts:changeContacts, confirmed:true, preview:(await newPreview.json()).preview
+      }})).ok()).toBe(true);
+      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
+      const roster = await (await page.request.get("/api/admin/club/roster")).json();
+      const newContact = roster.contacts.find((x:{ email:string }) => x.email === changeContacts[0].email);
+      expect((await page.request.put("/api/admin/club/roster-contact", {data:{id:newContact.id,active:true,suppressed:true}})).ok()).toBe(true);
+      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
+      expect((await booster.request.put(draft, {data:{id,revision:message.boosterRevision,subject:message.subject,body:message.body,submit:true}})).ok()).toBe(true);
+      message = await state();
+      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
+      message = await state();
+      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).ok()).toBe(true);
+      expect((await state()).queuedAtUtc).toBeTruthy();
+    });
+
+    await test.step("corrections preserve the original receipt and only hide recoverable duplicates", async () => {
+      const view = async (search:string, kind:string, bucket="AllActive") => (await (await page.request.post(adminPath + "/queue", {
+        data:{year,kind,search,bucket}
+      })).json()).items;
+      const [jordan] = await view(appReference, "Application");
+      const correction = async (id:string,revision:string,details:Record<string,unknown>) => {
+        const result = await page.request.put(adminPath + "/correction", {data:{id,revision,confirmed:true,...details}});
+        expect(result.ok(), await result.text()).toBe(true);
+        return result.json();
+      };
+      const renamed = await correction(jordan.id,jordan.revision,{action:"name",firstName:"Jordyn"});
+      const moved = await correction(jordan.id,renamed.revision,{action:"path",targetKind:"Returning"});
+      const [returning] = await view(appReference,"Returning");
+      expect(returning).toMatchObject({id:jordan.id,athleteFirstName:"Jordyn",status:"FollowUp",competitionReady:false});
+      expect(await view(appReference,"Application")).toHaveLength(0);
+      const [duplicate] = await view("PageTest01","Application");
+      const marked = await correction(duplicate.id,duplicate.revision,{action:"duplicate",keepReference:appReference});
+      expect(await view("PageTest01","Application")).toHaveLength(0);
+      expect(await view("PageTest01","Application","Duplicates")).toHaveLength(1);
+      await correction(duplicate.id,marked.revision,{action:"restore"});
+      expect(await view("PageTest01","Application")).toHaveLength(1);
+      const restored = await correction(jordan.id,moved.revision,{action:"path",targetKind:"Application"});
+      expect(restored.id).toBe(jordan.id);
     });
 
     await test.step("closing intake blocks stale forms while saved receipts stay recoverable", async () => {

@@ -52,6 +52,7 @@ public sealed class AdminIdentityService(
             var changes = new List<string>();
             if (roleChanged) changes.Add($"role {target.Role} to {request.Role}");
             if (activeChanged) changes.Add($"status {(target.IsActive ? "active" : "inactive")} to {(request.IsActive ? "active" : "inactive")}");
+            if (roleChanged) target.BoosterApprover = false;
             target.Role = request.Role;
             target.IsActive = request.IsActive;
             target.SecurityVersion++;
@@ -257,9 +258,9 @@ public sealed class AdminIdentityService(
 
     private static void ValidatePrivilegedRole(UserRole role)
     {
-        if (role is not UserRole.Admin and not UserRole.SuperAdmin)
+        if (role is not UserRole.Admin and not UserRole.SuperAdmin and not UserRole.Booster)
         {
-            throw new CmsRequestValidationException(new Dictionary<string, string[]> { ["Role"] = ["Role must be Admin or SuperAdmin."] });
+            throw new CmsRequestValidationException(new Dictionary<string, string[]> { ["Role"] = ["Choose Admin, SuperAdmin, or Booster."] });
         }
     }
 

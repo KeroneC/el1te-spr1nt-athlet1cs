@@ -4,6 +4,19 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace El1teSpr1ntTrack.Infrastructure.Data.Configurations;
 
+public sealed class ClubRosterContactConfiguration : IEntityTypeConfiguration<ClubRosterContact>
+{
+    public void Configure(EntityTypeBuilder<ClubRosterContact> builder)
+    {
+        builder.HasIndex(x => new { x.SeasonYear, x.AthleteKey, x.Email }).IsUnique();
+        builder.Property(x => x.AthleteKey).HasMaxLength(100);
+        builder.Property(x => x.AthleteName).HasMaxLength(160);
+        builder.Property(x => x.ContactName).HasMaxLength(160);
+        builder.Property(x => x.Email).HasMaxLength(254);
+        builder.HasOne<RegistrationSubmission>().WithMany().HasForeignKey(x => x.RegistrationId).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
 public sealed class RegistrationConfiguration : IEntityTypeConfiguration<RegistrationSeason>,
     IEntityTypeConfiguration<RegistrationSubmission>, IEntityTypeConfiguration<RegistrationCount>,
     IEntityTypeConfiguration<RegistrationApplicationAlert>, IEntityTypeConfiguration<RegistrationMemberUpdate>,

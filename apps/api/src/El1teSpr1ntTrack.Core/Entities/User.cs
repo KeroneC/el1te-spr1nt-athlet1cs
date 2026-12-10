@@ -16,6 +16,7 @@ public sealed class User : EntityBase
 
     public bool IsActive { get; set; } = true;
     public bool RegistrationToolsAccess { get; set; }
+    public bool BoosterApprover { get; set; }
 
     public int SecurityVersion { get; set; } = 1;
 

@@ -53,7 +53,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
             .Select(group => new { group.Key.SeasonYear, group.Key.Channel,
                 Applications = group.Count(x => x.Kind == IntakeKind.Application),
                 Returning = group.Count(x => x.Kind == IntakeKind.Returning),
-                Enrolled = group.Count(x => x.Status == IntakeStatus.Enrolled) }).ToListAsync(token);
+                Enrolled = group.Count(x => x.Status == IntakeStatus.Enrolled && x.DuplicateOfId == null) }).ToListAsync(token);
         foreach (var live in liveCounts)
         {
             var count = counts.Single(x => x.SeasonYear == live.SeasonYear && x.Channel == live.Channel);
@@ -74,7 +74,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         var season = await db.RegistrationSeasons.AsNoTracking().Where(x => x.PurgedAtUtc == null)
             .OrderByDescending(x => x.Year).FirstOrDefaultAsync(token);
         if (season is null) return NoContent();
-        var totals = await db.RegistrationSubmissions.AsNoTracking().Where(x => x.SeasonYear == season.Year)
+        var totals = await db.RegistrationSubmissions.AsNoTracking().Where(x => x.SeasonYear == season.Year && x.DuplicateOfId == null)
             .GroupBy(x => x.SeasonYear).Select(group => new
             {
                 NeedsFollowUp = group.Count(x => x.Kind == IntakeKind.Application && (x.Status == IntakeStatus.New || x.Status == IntakeStatus.FollowUp)),
@@ -150,7 +150,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         return Ok(SeasonView(season, seasons, today));
     }
 
-    public enum ApplicationQueue { FollowUp, Interested, NotInterested, Enrolled, Closed, AllActive, New, AwaitingFamily }
+    public enum ApplicationQueue { FollowUp, Interested, NotInterested, Enrolled, Closed, AllActive, New, AwaitingFamily, Duplicates }
 
     private static readonly Dictionary<ApplicationQueue, IntakeStatus[]> QueueStatuses = new()
     {
@@ -161,7 +161,8 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         [ApplicationQueue.NotInterested] = [IntakeStatus.NotInterested],
         [ApplicationQueue.Enrolled] = [IntakeStatus.Enrolled],
         [ApplicationQueue.Closed] = [IntakeStatus.Closed],
-        [ApplicationQueue.AllActive] = Enum.GetValues<IntakeStatus>().Where(s => s != IntakeStatus.Closed).ToArray()
+        [ApplicationQueue.AllActive] = Enum.GetValues<IntakeStatus>().Where(s => s != IntakeStatus.Closed).ToArray(),
+        [ApplicationQueue.Duplicates] = Enum.GetValues<IntakeStatus>()
     };
 
     public sealed record QueueRequest(int Year, IntakeKind Kind, int Page, string? Search, string? AgeGroup,
@@ -185,11 +186,13 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         Dictionary<string, int>? bucketCounts = null;
         if (request.Kind == IntakeKind.Application || request.Bucket.HasValue)
         {
-            var grouped = await query.GroupBy(x => x.Status).Select(group => new { Status = group.Key, Count = group.Count() })
+            var grouped = await query.Where(x => x.DuplicateOfId == null).GroupBy(x => x.Status).Select(group => new { Status = group.Key, Count = group.Count() })
                 .ToDictionaryAsync(x => x.Status, x => x.Count, token);
             bucketCounts = QueueStatuses.ToDictionary(x => x.Key.ToString(), x => x.Value.Sum(status => grouped.GetValueOrDefault(status)));
+            bucketCounts[nameof(ApplicationQueue.Duplicates)] = await query.CountAsync(x => x.DuplicateOfId != null, token);
         }
-        if (request.Bucket is { } selected)
+        query = request.Bucket == ApplicationQueue.Duplicates ? query.Where(x => x.DuplicateOfId != null) : query.Where(x => x.DuplicateOfId == null);
+        if (request.Bucket is { } selected && selected != ApplicationQueue.Duplicates)
         {
             var statuses = QueueStatuses[selected];
             query = query.Where(x => statuses.Contains(x.Status));
@@ -202,7 +205,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         var items = await query.OrderByDescending(x => x.Status == IntakeStatus.New)
             .ThenByDescending(x => x.Status == IntakeStatus.New ? (DateTimeOffset?)x.SubmittedAtUtc : null)
             .ThenBy(x => x.SubmittedAtUtc).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new { x.Id, x.Revision, x.ReceiptReference, x.AthleteFirstName, x.AgeGroup, x.Status, x.Transfer, x.CompetitionReady, x.SubmittedAtUtc, x.AddedToGameChanger,
+            .Select(x => new { x.Id, x.Revision, x.ReceiptReference, x.AthleteFirstName, x.AgeGroup, x.Status, x.Transfer, x.CompetitionReady, x.SubmittedAtUtc, x.AddedToGameChanger, x.DuplicateOfId,
                 lastReview = x.History.OrderByDescending(h => h.ChangedAtUtc).ThenByDescending(h => h.Id)
                     .Select(h => new { h.ChangedAtUtc, h.LeftVoicemail }).FirstOrDefault() })
             .ToListAsync(token);
@@ -216,7 +219,9 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
     {
         var item = await db.RegistrationSubmissions.AsNoTracking().Where(x => x.Id == request.Id).Select(x => new
         {
-            x.Id, x.SeasonYear, x.Kind, x.Revision, x.ReceiptReference, x.GuardianEmail, x.GuardianName, x.GuardianPhone,
+            x.Id, x.SeasonYear, x.Kind, x.OriginalKind, x.DuplicateOfId, x.Revision, x.ReceiptReference, x.GuardianEmail, x.GuardianName, x.GuardianPhone,
+            duplicateOfReference = db.RegistrationSubmissions.Where(other => other.Id == x.DuplicateOfId)
+                .Select(other => other.ReceiptReference).FirstOrDefault(),
             x.AthleteFirstName, x.AgeGroup, x.Availability, x.Experience, x.PriorClub, x.ClubName, x.Affiliations, x.LastMeetMonth,
             x.AthleteLastName, x.DateOfBirth, x.SchoolGrade, x.SchoolDistrict, x.Gender, x.StreetAddress, x.AddressLine2,
             x.City, x.State, x.PostalCode, x.SecondaryGuardianName, x.SecondaryGuardianEmail, x.SecondaryGuardianPhone,
@@ -224,11 +229,83 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
             x.Status, x.Transfer, x.PhotoConsent, x.CompetitionReady, x.SubmittedAtUtc, x.AddedToGameChanger,
             history = x.History.OrderByDescending(h => h.ChangedAtUtc).ThenByDescending(h => h.Id).Select(h => new
             {
-                h.ChangedAtUtc, h.ChangedByUserId, h.Status, h.Transfer, h.PhotoConsent, h.CompetitionReady, h.LeftVoicemail, h.FirstView, h.GameChangerChangedTo,
+                h.ChangedAtUtc, h.ChangedByUserId, h.Status, h.Transfer, h.PhotoConsent, h.CompetitionReady, h.LeftVoicemail, h.FirstView, h.GameChangerChangedTo, h.Correction,
                 reviewer = db.Users.Where(u => u.Id == h.ChangedByUserId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault()
             }).ToList()
         }).SingleOrDefaultAsync(token);
         return item is null ? NotFound() : Ok(item);
+    }
+
+    public sealed record CorrectionRequest(Guid Id, Guid Revision, string Action, string? FirstName = null,
+        string? LastName = null, DateOnly? DateOfBirth = null, IntakeKind? TargetKind = null, string? KeepReference = null, bool Confirmed = false);
+
+    [HttpPut("correction")]
+    public async Task<IActionResult> Correct(CorrectionRequest request, CancellationToken token)
+    {
+        var year = await db.RegistrationSubmissions.Where(x => x.Id == request.Id).Select(x => (int?)x.SeasonYear).SingleOrDefaultAsync(token);
+        if (year is null) return NotFound();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
+        var season = await RegistrationDatabase.LockSeason(db, year.Value, token);
+        var item = await db.RegistrationSubmissions.SingleOrDefaultAsync(x => x.Id == request.Id, token);
+        if (season is null || season.PurgedAtUtc != null || item is null) return NotFound();
+        if (item.Revision != request.Revision) return ConflictMessage("Another reviewer made a change. Reopen the record.");
+        if (item.DuplicateOfId != null && request.Action != "restore") return ConflictMessage("Restore the duplicate before editing it.");
+        if (!request.Confirmed) return BadRequest(new ProblemDetails { Title = "Confirm the identity and correction before saving." });
+        string note;
+        switch (request.Action)
+        {
+            case "name":
+                var first = request.FirstName?.Trim() ?? "";
+                var last = request.LastName?.Trim();
+                if (first.Length is < 1 or > 80 || first.Any(char.IsControl) || last is not null && (last.Length is < 1 or > 80 || last.Any(char.IsControl)))
+                    return BadRequest(new ProblemDetails { Title = "Enter a first name and a valid last name, if known." });
+                item.AthleteFirstName = first;
+                if (last != null) item.AthleteLastName = last;
+                if (request.DateOfBirth is { } dob)
+                {
+                    if (item.Kind != IntakeKind.Application || item.OriginalKind != IntakeKind.Returning || item.DateOfBirth != null ||
+                        season.FirstPracticeDate is not { } practice || dob.Year > practice.Year ||
+                        dob.AddYears(7) > practice || dob.AddYears(19) <= practice)
+                        return BadRequest(new ProblemDetails { Title = "Enter an eligible date of birth for the corrected new application." });
+                    item.DateOfBirth = dob;
+                }
+                note = "Athlete details corrected";
+                break;
+            case "path":
+                if (request.TargetKind is not (IntakeKind.Application or IntakeKind.Returning) || request.TargetKind == item.Kind)
+                    return BadRequest(new ProblemDetails { Title = "Choose the other registration path." });
+                item.OriginalKind ??= item.Kind;
+                item.Kind = request.TargetKind.Value;
+                item.Status = IntakeStatus.FollowUp;
+                item.CompetitionReady = false;
+                note = item.Kind == IntakeKind.Returning ? "Moved to Returning Check-Ins" : "Moved to New Applications";
+                break;
+            case "duplicate":
+                var reference = request.KeepReference?.Trim().ToUpperInvariant();
+                if (string.IsNullOrEmpty(reference) || reference.Length > 20)
+                    return BadRequest(new ProblemDetails { Title = "Enter the receipt reference for the record to keep." });
+                var kept = await db.RegistrationSubmissions.SingleOrDefaultAsync(x => x.SeasonYear == year.Value && x.ReceiptReference == reference, token);
+                if (kept is null || kept.Id == item.Id || kept.DuplicateOfId != null ||
+                    await db.RegistrationSubmissions.AnyAsync(x => x.DuplicateOfId == item.Id, token))
+                    return ConflictMessage("Choose a different, non-duplicate record from the same season. A record kept for another duplicate cannot be moved.");
+                item.DuplicateOfId = kept.Id;
+                season.RosterRevision = Guid.NewGuid();
+                note = "Marked as a duplicate";
+                break;
+            case "restore" when item.DuplicateOfId != null:
+                item.DuplicateOfId = null;
+                season.RosterRevision = Guid.NewGuid();
+                note = "Restored from duplicates";
+                break;
+            default:
+                return BadRequest(new ProblemDetails { Title = "Choose a valid correction." });
+        }
+        item.Revision = Guid.NewGuid();
+        db.RegistrationReviews.Add(new() { SubmissionId = item.Id, ChangedByUserId = StaffId, ChangedAtUtc = clock.UtcNow,
+            Status = item.Status, Transfer = item.Transfer, PhotoConsent = item.PhotoConsent, CompetitionReady = item.CompetitionReady, Correction = note });
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return Ok(new { item.Id, item.Kind, item.Revision });
     }
 
     [HttpPut("review")]
@@ -264,10 +341,14 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         if (season is null || season.PurgedAtUtc is not null) return NotFound();
         var item = await db.RegistrationSubmissions.SingleOrDefaultAsync(x => x.Id == id, token);
         if (item is null) return NotFound();
+        if (item.DuplicateOfId != null) return ConflictMessage("Restore the duplicate before editing it.");
         if (firstView && item.Status != IntakeStatus.New) return NoContent();
         if (revision.HasValue && item.Revision != revision) return ConflictMessage("Another reviewer made a change. Reopen the application and try again.");
         var request = createReview(item);
         if (request is null) return BadRequest(new ProblemDetails { Title = "Choose an available application action." });
+        if (request.Status == IntakeStatus.Enrolled && item.Kind == IntakeKind.Application && item.OriginalKind == IntakeKind.Returning &&
+            (item.DateOfBirth == null || string.IsNullOrWhiteSpace(item.AthleteLastName)))
+            return ConflictMessage("Verify the athlete’s legal last name and date of birth before enrolling.");
         var before = (item.Status, item.Transfer, item.PhotoConsent, item.CompetitionReady, item.AddedToGameChanger);
         IntakeRules.ApplyReview(item, request);
         if (!leftVoicemail && before == (item.Status, item.Transfer, item.PhotoConsent, item.CompetitionReady, item.AddedToGameChanger)) return NoContent();
@@ -302,7 +383,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
             var submissions = db.RegistrationSubmissions.Where(x => x.SeasonYear == season.Year && x.Channel == count.Channel);
             count.Applications = await submissions.CountAsync(x => x.Kind == IntakeKind.Application, token);
             count.Returning = await submissions.CountAsync(x => x.Kind == IntakeKind.Returning, token);
-            count.Enrolled = await submissions.CountAsync(x => x.Status == IntakeStatus.Enrolled, token);
+            count.Enrolled = await submissions.CountAsync(x => x.Status == IntakeStatus.Enrolled && x.DuplicateOfId == null, token);
         }
         var removed = await db.RegistrationSubmissions.Where(x => x.SeasonYear == season.Year).ExecuteDeleteAsync(token);
         await db.RegistrationMemberUpdates.Where(x => x.SeasonYear == season.Year).ExecuteDeleteAsync(token);

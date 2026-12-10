@@ -8,6 +8,7 @@ import { isAdminRole } from "./validation";
 export async function requireAdminUser(): Promise<CurrentUser> {
   try {
     const user = await adminApiFetch<CurrentUser>("/api/auth/me");
+    if (user.isActive && user.role === "Booster") redirect("/admin/boosters");
     if (!user.isActive || !isAdminRole(user.role)) redirect("/admin/access-denied");
     return user;
   } catch (error) {

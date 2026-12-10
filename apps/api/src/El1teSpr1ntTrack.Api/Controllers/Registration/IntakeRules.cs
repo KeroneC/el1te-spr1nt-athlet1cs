@@ -282,7 +282,7 @@ public static class IntakeRules
             errors["confirmEnrollmentChange"] = [enteringEnrollment && submission.Kind == IntakeKind.Application
                 ? "Confirm required paperwork and applicable tuition have been verified."
                 : "Confirm this roster change."];
-        if (!Enum.IsDefined(request.Transfer) || (submission.Kind == IntakeKind.Returning && request.Transfer != TransferStatus.NotNeeded))
+        if (!Enum.IsDefined(request.Transfer) || (submission.Kind == IntakeKind.Returning && request.Transfer != submission.Transfer))
             errors["transfer"] = ["Choose a valid transfer status."];
         if (!Enum.IsDefined(request.PhotoConsent))
             errors["photoConsent"] = ["Choose a valid photo consent status."];

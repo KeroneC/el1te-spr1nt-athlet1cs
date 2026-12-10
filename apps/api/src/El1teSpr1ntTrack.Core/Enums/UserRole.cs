@@ -6,5 +6,6 @@ public enum UserRole
     Athlete = 1,
     Coach = 2,
     Admin = 3,
-    SuperAdmin = 4
+    SuperAdmin = 4,
+    Booster = 5
 }

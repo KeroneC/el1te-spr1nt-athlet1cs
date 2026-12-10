@@ -645,6 +645,60 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.ToTable("AuthenticationAttempts");
                 });
 
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.ClubRosterContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("AthleteKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("AthleteName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("ContactName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<Guid?>("RegistrationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SeasonYear")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Suppressed")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("VerifiedById")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RegistrationId");
+
+                    b.HasIndex("SeasonYear", "AthleteKey", "Email")
+                        .IsUnique();
+
+                    b.ToTable("ClubRosterContacts");
+                });
+
             modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.Coach", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3045,6 +3099,15 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedRosterRevision")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("AudienceDigest")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -3056,14 +3119,29 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("nvarchar(3000)");
 
+                    b.Property<Guid?>("BoosterRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("BoosterSubmitted")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("IsBoosterAnnouncement")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("PreviewRecipientCount")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("QueuedAtUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReturnNote")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("SeasonYear")
                         .HasColumnType("int");
@@ -3072,6 +3150,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(140)
                         .HasColumnType("nvarchar(140)");
+
+                    b.Property<bool>("UsesClubRoster")
+                        .HasColumnType("bit");
 
                     b.HasKey("Id");
 
@@ -3094,6 +3175,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
 
                     b.Property<bool>("CompetitionReady")
                         .HasColumnType("bit");
+
+                    b.Property<string>("Correction")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("FirstView")
                         .HasColumnType("bit");
@@ -3198,6 +3282,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("RosterRevision")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -3261,6 +3348,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("DuplicateOfId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("EmergencyContactName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -3301,6 +3391,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .HasMaxLength(7)
                         .IsUnicode(false)
                         .HasColumnType("varchar(7)");
+
+                    b.Property<int?>("OriginalKind")
+                        .HasColumnType("int");
 
                     b.Property<int>("PhotoConsent")
                         .HasColumnType("int");
@@ -3735,6 +3828,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("BoosterApprover")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -3944,6 +4040,14 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Athlete");
+                });
+
+            modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.ClubRosterContact", b =>
+                {
+                    b.HasOne("El1teSpr1ntTrack.Core.Entities.RegistrationSubmission", null)
+                        .WithMany()
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("El1teSpr1ntTrack.Core.Entities.CommerceEmailMessage", b =>

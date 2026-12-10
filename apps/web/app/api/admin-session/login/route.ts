@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const user = await backendFetch<CurrentUser>("/api/auth/me", {
       headers: { Authorization: `Bearer ${login.accessToken}` }
     });
-    if (!user.isActive || !isAdminRole(user.role)) {
+    if (!user.isActive || (!isAdminRole(user.role) && user.role !== "Booster")) {
       return NextResponse.json({ message: "This account does not have administrative access." }, { status: 403 });
     }
 

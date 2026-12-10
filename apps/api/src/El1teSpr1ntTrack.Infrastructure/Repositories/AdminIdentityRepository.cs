@@ -13,7 +13,7 @@ public sealed class AdminIdentityRepository(El1teDbContext dbContext) : IAdminId
     public async Task<AdminPage<User>> GetUsersAsync(AdminUserOptions options, CancellationToken cancellationToken)
     {
         var query = dbContext.Users.AsNoTracking()
-            .Where(user => user.Role == UserRole.Admin || user.Role == UserRole.SuperAdmin);
+            .Where(user => user.Role == UserRole.Admin || user.Role == UserRole.SuperAdmin || user.Role == UserRole.Booster);
         if (!string.IsNullOrWhiteSpace(options.Search))
         {
             var search = options.Search.Trim();
@@ -31,7 +31,7 @@ public sealed class AdminIdentityRepository(El1teDbContext dbContext) : IAdminId
     {
         IQueryable<User> query = dbContext.Users;
         if (!tracked) query = query.AsNoTracking();
-        return query.FirstOrDefaultAsync(user => user.Id == id && (user.Role == UserRole.Admin || user.Role == UserRole.SuperAdmin), cancellationToken);
+        return query.FirstOrDefaultAsync(user => user.Id == id && (user.Role == UserRole.Admin || user.Role == UserRole.SuperAdmin || user.Role == UserRole.Booster), cancellationToken);
     }
 
     public Task<User?> GetUserByEmailAsync(string email, CancellationToken cancellationToken) =>

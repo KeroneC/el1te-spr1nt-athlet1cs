@@ -70,7 +70,7 @@ public sealed class AuthService(
         }
 
         var user = await userRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
-        if (user is null || !user.IsActive || user.Role is UserRole.Admin or UserRole.SuperAdmin ||
+        if (user is null || !user.IsActive || user.Role is UserRole.Admin or UserRole.SuperAdmin or UserRole.Booster ||
             !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
             throw new InvalidCredentialsException();
