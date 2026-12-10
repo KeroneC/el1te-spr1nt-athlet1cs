@@ -20,8 +20,8 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
     private const int MaxAudience = 500;
     private const int MaxExport = 100;
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    private bool EmailEnabled => configuration.GetValue<bool>(RegistrationToolsRules.EmailEnabledKey);
-    private bool RosterEmailEnabled => configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey);
+    private bool EmailEnabled => configuration.GetValue<bool>(RegistrationToolsRules.EmailEnabledKey) &&
+        configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey);
     private bool ExportEnabled => configuration.GetValue<bool>(RegistrationToolsRules.ExportEnabledKey);
     private Task<bool> HasAccess(CancellationToken token) => db.Users.AsNoTracking()
         .AnyAsync(x => x.Id == Actor && x.RegistrationToolsAccess, token);
@@ -79,12 +79,11 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
         if (subject.Length is < 1 or > 140 || subject.Any(char.IsControl) || body.Length is < 1 or > 3000 ||
             body.Any(c => char.IsControl(c) && c is not ('\t' or '\r' or '\n')))
             return BadRequest(Error("Enter a subject and a plain-text club update within the limits."));
-        var recipients = RosterEmailEnabled ? await RegistrationToolsRules.RosterAudience(db, year.Value, token)
-            : await RegistrationToolsRules.Audience(db.RegistrationSubmissions, year.Value, token);
+        var recipients = await RegistrationToolsRules.RosterAudience(db, year.Value, token);
         if (recipients.Length is 0 or > MaxAudience)
             return Conflict(Error("There are no valid recipients, or the audience exceeds the current sending limit."));
         var update = new RegistrationMemberUpdate { SeasonYear = year.Value, CreatedByUserId = Actor, CreatedAtUtc = clock.UtcNow,
-            Subject = subject, Body = body, UsesClubRoster = RosterEmailEnabled, AudienceDigest = RegistrationToolsRules.AudienceDigest(recipients) };
+            Subject = subject, Body = body, UsesRegistrationRoster = true, AudienceDigest = RegistrationToolsRules.AudienceDigest(recipients) };
         db.RegistrationMemberUpdates.Add(update);
         await db.SaveChangesAsync(token);
         return Ok(new { update.Id, update.SeasonYear, update.Subject, update.Body, count = recipients.Length });
@@ -104,14 +103,13 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
         if (update.QueuedAtUtc is not null) return Ok(new { update.Id });
         if (await ActiveYear(token) != updateYear || clock.UtcNow - update.CreatedAtUtc > TimeSpan.FromMinutes(20))
             return Conflict(Error("This preview is no longer current. Preview the message again."));
-        if (update.UsesClubRoster != RosterEmailEnabled) return Conflict(Error("The roster setting changed. Preview the update again."));
-        var recipients = update.UsesClubRoster ? await RegistrationToolsRules.RosterAudience(db, update.SeasonYear, token)
-            : await RegistrationToolsRules.Audience(db.RegistrationSubmissions, update.SeasonYear, token);
+        if (!update.UsesRegistrationRoster) return Conflict(Error("The roster source changed. Preview the update again."));
+        var recipients = await RegistrationToolsRules.RosterAudience(db, update.SeasonYear, token);
         if (update.AudienceDigest != RegistrationToolsRules.AudienceDigest(recipients))
             return Conflict(Error("The enrolled audience changed. Preview the new recipient count before sending."));
         var recent = clock.UtcNow.AddMinutes(-5);
         var equivalent = await db.RegistrationMemberUpdates.AsNoTracking().Where(x => x.SeasonYear == update.SeasonYear &&
-            !x.IsBoosterAnnouncement && x.QueuedAtUtc >= recent && x.AudienceDigest == update.AudienceDigest && x.Subject == update.Subject && x.Body == update.Body)
+            x.UsesRegistrationRoster && !x.IsBoosterAnnouncement && x.QueuedAtUtc >= recent && x.AudienceDigest == update.AudienceDigest && x.Subject == update.Subject && x.Body == update.Body)
             .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
         if (equivalent is { } existing) return Ok(new { id = existing });
         update.QueuedAtUtc = clock.UtcNow;

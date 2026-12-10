@@ -284,6 +284,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         id: detail.id, revision: detail.revision, action: correction, confirmed: form.has("confirmed"),
         firstName: form.get("firstName") || undefined, lastName: form.get("lastName") || undefined,
         dateOfBirth: form.get("dateOfBirth") || undefined, keepReference: form.get("keepReference") || undefined,
+        secondaryGuardianEmail: correction === "guardian" ? form.get("secondaryGuardianEmail") : undefined,
         targetKind: correction === "path" ? (detail.kind === "Application" ? "Returning" : "Application") : undefined
       });
       retryQueue();
@@ -576,6 +577,19 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           </fieldset>
         </form>)}
       </details>
+      {detail.kind === "Returning" && !detail.duplicateOfId && <details className={styles.details} key={`guardian-${detail.revision}`}>
+        <summary>Add or edit second guardian email<ChevronDown size={16} aria-hidden="true" /></summary>
+        <form method="post" className="my-3 space-y-3" onSubmit={event => void correctRecord(event, "guardian")}>
+          <fieldset className="space-y-2" disabled={Boolean(pending) || conflict === "record"}>
+            <legend className="sr-only">Second guardian contact</legend>
+            <Field name="secondaryGuardianEmail" type="email" label="Second guardian email" maxLength={254}
+              defaultValue={detail.secondaryGuardianEmail ?? ""} hint="Leave blank to remove the second address." />
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" required name="confirmed" />
+              I confirmed this change with the submitting guardian.</label>
+            <button type="submit" className={secondary}>Save second guardian email</button>
+          </fieldset>
+        </form>
+      </details>}
       <Feedback notice={feedback.review} />
       {conflict === "record" && <button type="button" className={secondary} disabled={Boolean(pending)}
         onClick={() => void action("review", "reload-record", async () => {

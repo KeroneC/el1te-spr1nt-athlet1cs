@@ -237,7 +237,8 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
     }
 
     public sealed record CorrectionRequest(Guid Id, Guid Revision, string Action, string? FirstName = null,
-        string? LastName = null, DateOnly? DateOfBirth = null, IntakeKind? TargetKind = null, string? KeepReference = null, bool Confirmed = false);
+        string? LastName = null, DateOnly? DateOfBirth = null, IntakeKind? TargetKind = null, string? KeepReference = null,
+        bool Confirmed = false, string? SecondaryGuardianEmail = null);
 
     [HttpPut("correction")]
     public async Task<IActionResult> Correct(CorrectionRequest request, CancellationToken token)
@@ -251,6 +252,7 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         if (item.Revision != request.Revision) return ConflictMessage("Another reviewer made a change. Reopen the record.");
         if (item.DuplicateOfId != null && request.Action != "restore") return ConflictMessage("Restore the duplicate before editing it.");
         if (!request.Confirmed) return BadRequest(new ProblemDetails { Title = "Confirm the identity and correction before saving." });
+        var wasRosterMember = RegistrationToolsRules.IsRosterMember(item);
         string note;
         switch (request.Action)
         {
@@ -271,6 +273,18 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
                 }
                 note = "Athlete details corrected";
                 break;
+            case "guardian":
+                if (item.Kind != IntakeKind.Returning) return BadRequest(new ProblemDetails { Title = "This correction is for returning check-ins." });
+                var supplied = request.SecondaryGuardianEmail;
+                var secondary = RegistrationToolsRules.NormalizeEmail(supplied);
+                if (secondary == null && !string.IsNullOrWhiteSpace(supplied) ||
+                    secondary != null && secondary == RegistrationToolsRules.NormalizeEmail(item.GuardianEmail))
+                    return BadRequest(new ProblemDetails { Title = "Enter a different, valid guardian email or leave the field empty to remove it." });
+                if (secondary == item.SecondaryGuardianEmail) return Ok(new { item.Id, item.Kind, item.Revision });
+                item.SecondaryGuardianEmail = secondary;
+                if (wasRosterMember) season.RosterRevision = Guid.NewGuid();
+                note = secondary == null ? "Second guardian email removed" : "Second guardian email updated and verified";
+                break;
             case "path":
                 if (request.TargetKind is not (IntakeKind.Application or IntakeKind.Returning) || request.TargetKind == item.Kind)
                     return BadRequest(new ProblemDetails { Title = "Choose the other registration path." });
@@ -289,17 +303,16 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
                     await db.RegistrationSubmissions.AnyAsync(x => x.DuplicateOfId == item.Id, token))
                     return ConflictMessage("Choose a different, non-duplicate record from the same season. A record kept for another duplicate cannot be moved.");
                 item.DuplicateOfId = kept.Id;
-                season.RosterRevision = Guid.NewGuid();
                 note = "Marked as a duplicate";
                 break;
             case "restore" when item.DuplicateOfId != null:
                 item.DuplicateOfId = null;
-                season.RosterRevision = Guid.NewGuid();
                 note = "Restored from duplicates";
                 break;
             default:
                 return BadRequest(new ProblemDetails { Title = "Choose a valid correction." });
         }
+        if (wasRosterMember != RegistrationToolsRules.IsRosterMember(item)) season.RosterRevision = Guid.NewGuid();
         item.Revision = Guid.NewGuid();
         db.RegistrationReviews.Add(new() { SubmissionId = item.Id, ChangedByUserId = StaffId, ChangedAtUtc = clock.UtcNow,
             Status = item.Status, Transfer = item.Transfer, PhotoConsent = item.PhotoConsent, CompetitionReady = item.CompetitionReady, Correction = note });
@@ -349,8 +362,10 @@ public sealed class RegistrationAdminController(El1teDbContext db, IClock clock)
         if (request.Status == IntakeStatus.Enrolled && item.Kind == IntakeKind.Application && item.OriginalKind == IntakeKind.Returning &&
             (item.DateOfBirth == null || string.IsNullOrWhiteSpace(item.AthleteLastName)))
             return ConflictMessage("Verify the athlete’s legal last name and date of birth before enrolling.");
+        var wasRosterMember = RegistrationToolsRules.IsRosterMember(item);
         var before = (item.Status, item.Transfer, item.PhotoConsent, item.CompetitionReady, item.AddedToGameChanger);
         IntakeRules.ApplyReview(item, request);
+        if (wasRosterMember != RegistrationToolsRules.IsRosterMember(item)) season.RosterRevision = Guid.NewGuid();
         if (!leftVoicemail && before == (item.Status, item.Transfer, item.PhotoConsent, item.CompetitionReady, item.AddedToGameChanger)) return NoContent();
         item.Revision = Guid.NewGuid();
         db.RegistrationReviews.Add(new RegistrationReview

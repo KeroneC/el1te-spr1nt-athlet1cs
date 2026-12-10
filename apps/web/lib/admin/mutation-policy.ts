@@ -4,9 +4,8 @@ const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function isAllowedAdminMutation(path: string[], method: "POST" | "PUT" | "DELETE"): boolean {
   const [resource, id, action] = path;
   if (!resources.has(resource)) return false;
-  if (resource === "club") return path.length === 2 && (method === "PUT"
-    ? ["roster-contact", "announcement-draft", "announcement-action", "approvers"].includes(id)
-    : method === "POST" && ["import-preview", "import-confirm"].includes(id));
+  if (resource === "club") return path.length === 2 && method === "PUT" &&
+    ["announcement-draft", "announcement-action", "approvers"].includes(id);
   if (resource === "registration") return path.length === 2 &&
     (method === "PUT" ? ["season", "opening", "review", "triage", "first-view", "correction", "tools-team"].includes(id) :
       method === "POST" && ["queue", "detail", "closeout", "update-preview", "update-send", "export-preview", "export-download"].includes(id));

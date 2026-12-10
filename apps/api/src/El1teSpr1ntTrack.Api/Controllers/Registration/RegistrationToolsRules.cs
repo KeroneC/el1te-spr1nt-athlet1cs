@@ -13,7 +13,7 @@ public enum RegistrationExport { AauMembership, AthleticRoster }
 public static class RegistrationToolsRules
 {
     public const string EmailEnabledKey = "RegistrationTools:EnableMemberEmail";
-    public const string RosterEmailEnabledKey = "RegistrationTools:EnableClubRosterEmail";
+    public const string RosterEmailEnabledKey = "RegistrationTools:EnableRegistrationRosterEmail";
     public const string ExportEnabledKey = "RegistrationTools:EnableAauExports";
 
     public static IQueryable<RegistrationSubmission> Enrolled(IQueryable<RegistrationSubmission> records, int year)
@@ -38,13 +38,29 @@ public static class RegistrationToolsRules
 
     public static async Task<string[]> RosterAudience(El1teDbContext db, int year, CancellationToken token)
     {
-        var contacts = db.ClubRosterContacts.AsNoTracking();
-        var addresses = await contacts.Where(x => x.SeasonYear == year && x.Active && !x.Suppressed && x.AthleteKey != "" &&
-            !contacts.Any(other => other.Suppressed && other.Email == x.Email) &&
-            (x.RegistrationId == null || db.RegistrationSubmissions.Any(s => s.Id == x.RegistrationId && s.DuplicateOfId == null)))
-            .Select(x => x.Email).Distinct().ToArrayAsync(token);
-        return addresses.Select(NormalizeEmail).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var guardianPairs = await Roster(db.RegistrationSubmissions.AsNoTracking(), year)
+            .Select(x => new { x.GuardianEmail, x.SecondaryGuardianEmail }).ToArrayAsync(token);
+        var suppressed = await SuppressedAddresses(db, token);
+        return guardianPairs.SelectMany(x => new[] { x.GuardianEmail, x.SecondaryGuardianEmail })
+            .Select(NormalizeEmail).OfType<string>().Where(x => !suppressed.Contains(x))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
+
+    public static async Task<HashSet<string>> SuppressedAddresses(El1teDbContext db, CancellationToken token)
+    {
+        // Preserve previously recorded opt-outs; archived import rows never contribute recipients.
+        var addresses = await db.ClubRosterContacts.AsNoTracking().Where(x => x.Suppressed).Select(x => x.Email).ToArrayAsync(token);
+        return addresses.Select(NormalizeEmail).OfType<string>().ToHashSet(StringComparer.Ordinal);
+    }
+
+    public static IQueryable<RegistrationSubmission> Roster(IQueryable<RegistrationSubmission> records, int year) =>
+        records.Where(x => x.SeasonYear == year && x.DuplicateOfId == null && x.Status != IntakeStatus.Closed &&
+            x.Status != IntakeStatus.NotInterested && (x.Status == IntakeStatus.Enrolled ||
+            x.Kind == IntakeKind.Application && x.AddedToGameChanger));
+
+    public static bool IsRosterMember(RegistrationSubmission item) => item.DuplicateOfId == null &&
+        item.Status is not (IntakeStatus.Closed or IntakeStatus.NotInterested) &&
+        (item.Status == IntakeStatus.Enrolled || item.Kind == IntakeKind.Application && item.AddedToGameChanger);
 
     public static string[] Columns(RegistrationExport kind) => kind == RegistrationExport.AthleticRoster
         ? ["First Name", "Last Name", "Gender", "Grade", "DOB"]

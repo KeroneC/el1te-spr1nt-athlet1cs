@@ -9,6 +9,7 @@ public sealed class RegistrationMemberUpdate
     public DateTimeOffset? QueuedAtUtc { get; set; }
     public bool IsBoosterAnnouncement { get; set; }
     public bool UsesClubRoster { get; set; }
+    public bool UsesRegistrationRoster { get; set; }
     public bool BoosterSubmitted { get; set; }
     public Guid? BoosterRevision { get; set; }
     public Guid? ApprovedRosterRevision { get; set; }

@@ -40,7 +40,7 @@ public sealed class RegistrationMemberUpdateWorker(
             .Where(x => x.State == RegistrationDeliveryState.Queued && x.Recipient != null)
             .OrderBy(x => x.Update.QueuedAtUtc).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.Update.SeasonYear, x.Update.CreatedByUserId, x.Update.Subject, x.Update.Body,
-                x.Update.QueuedAtUtc, x.Update.IsBoosterAnnouncement, x.Update.UsesClubRoster, x.Update.ApprovedByUserId,
+                x.Update.QueuedAtUtc, x.Update.IsBoosterAnnouncement, x.Update.UsesRegistrationRoster, x.Update.ApprovedByUserId,
                 x.Update.ApprovedRosterRevision, Recipient = x.Recipient! })
             .FirstOrDefaultAsync(token);
         if (next is null) return;
@@ -64,9 +64,8 @@ public sealed class RegistrationMemberUpdateWorker(
             }
             else canSend = canSend && await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.RegistrationToolsAccess &&
                 (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);
-            canSend = canSend && next.UsesClubRoster == configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey) &&
-                (next.UsesClubRoster ? await RegistrationToolsRules.RosterAudience(db, next.SeasonYear, token) :
-                await RegistrationToolsRules.Audience(db.RegistrationSubmissions, next.SeasonYear, token))
+            canSend = canSend && next.UsesRegistrationRoster && configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey) &&
+                (await RegistrationToolsRules.RosterAudience(db, next.SeasonYear, token))
                 .Contains(next.Recipient, StringComparer.Ordinal);
             var pending = db.RegistrationMemberDeliveries.Where(x => x.Id == next.Id && x.State == RegistrationDeliveryState.Queued);
             if (!canSend)

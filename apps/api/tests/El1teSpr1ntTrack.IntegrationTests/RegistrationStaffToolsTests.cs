@@ -47,6 +47,7 @@ public sealed class RegistrationStaffToolsTests
         new(db, new Clock(), new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             [RegistrationToolsRules.EmailEnabledKey] = enabled.ToString(),
+            [RegistrationToolsRules.RosterEmailEnabledKey] = enabled.ToString(),
             [RegistrationToolsRules.ExportEnabledKey] = enabled.ToString()
         }).Build()) { ControllerContext = Identity(actor) };
     private static JsonElement Body(IActionResult result)
@@ -56,9 +57,22 @@ public sealed class RegistrationStaffToolsTests
     public async Task RosterAudienceExcludesStaffSuppressedAndDuplicatesAndDeduplicatesSiblings()
     {
         await using var db = Database();
-        var duplicate = Athlete("Duplicate", IntakeStatus.Enrolled);
+        var newcomer = Athlete("Confirmed", IntakeStatus.Interested, email: "FanFamily@example.test");
+        newcomer.AddedToGameChanger = true;
+        newcomer.SecondaryGuardianEmail = "second@example.test";
+        var returning = Athlete("Returning", IntakeStatus.Enrolled, IntakeKind.Returning, "fanfamily@example.test");
+        returning.SecondaryGuardianEmail = "suppressed@example.test";
+        var returningNotEnrolled = Athlete("ReturningNotEnrolled", IntakeStatus.Interested, IntakeKind.Returning, "last-year@example.test");
+        returningNotEnrolled.AddedToGameChanger = true;
+        var declined = Athlete("Declined", IntakeStatus.NotInterested, email: "declined@example.test");
+        declined.AddedToGameChanger = true;
+        var closed = Athlete("Archived", IntakeStatus.Closed, email: "archived@example.test");
+        closed.AddedToGameChanger = true;
+        var duplicate = Athlete("Duplicate", IntakeStatus.Enrolled, email: "duplicate@example.test");
         duplicate.DuplicateOfId = Guid.NewGuid();
-        db.Add(duplicate);
+        var past = Athlete("Past", IntakeStatus.Enrolled, email: "past@example.test");
+        past.SeasonYear = 2026;
+        db.AddRange(newcomer, returning, returningNotEnrolled, declined, closed, duplicate, past);
         db.AddRange(
             new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-1", Email = "FanFamily@example.test" },
             new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-2", Email = "fanfamily@example.test" },
@@ -67,25 +81,24 @@ public sealed class RegistrationStaffToolsTests
             new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-4", Email = "suppressed@example.test" },
             new ClubRosterContact { SeasonYear = 2026, AthleteKey = "athlete-4", Email = "suppressed@example.test", Suppressed = true });
         await db.SaveChangesAsync(Ct);
-        Assert.Equal(new[] { "fanfamily@example.test" }, await RegistrationToolsRules.RosterAudience(db, 2027, Ct));
-        Assert.Empty(await RegistrationToolsRules.Audience(db.RegistrationSubmissions, 2027, Ct));
+        Assert.Equal(new[] { "fanfamily@example.test", "second@example.test" }, await RegistrationToolsRules.RosterAudience(db, 2027, Ct));
     }
 
     [Fact]
-    public async Task RosterPreviewFlagsMissingAndConflictingAthleteRowsWithoutWriting()
+    public async Task RosterViewShowsReasonsAndContactProblemsWithoutReturningAddresses()
     {
         await using var db = Database();
-        var actor = await Seed(db);
-        var controller = new ClubRosterController(db, new Clock()) { ControllerContext = Identity(actor.Id) };
-        var result = Body(await controller.Preview(new(2027,
-        [
-            new("gc-a", "Example Athlete", "Guardian One", "guardian@example.test"),
-            new("gc-a", "Different Athlete", "Guardian Two", "guardian-2@example.test"),
-            new("gc-b", "Second Athlete", "No guardian email", null)
-        ]), Ct));
-        Assert.Equal(1, result.GetProperty("additions").GetInt32());
-        Assert.Equal(2, result.GetProperty("issues").GetArrayLength());
-        Assert.DoesNotContain("guardian@example.test", result.GetRawText());
+        await Seed(db);
+        var member = Athlete("Member", IntakeStatus.Enrolled);
+        member.SecondaryGuardianEmail = "bad-address";
+        db.Add(member);
+        await db.SaveChangesAsync(Ct);
+        var result = Body(await new ClubRosterController(db).Roster(2027, Ct));
+        Assert.Equal(1, result.GetProperty("recipientCount").GetInt32());
+        var row = result.GetProperty("athletes")[0];
+        Assert.Equal("Enrolled", row.GetProperty("reason").GetString());
+        Assert.Equal("Invalid", row.GetProperty("secondary").GetString());
+        Assert.DoesNotContain("@example.test", result.GetRawText());
         Assert.Empty(db.ClubRosterContacts);
     }
 
