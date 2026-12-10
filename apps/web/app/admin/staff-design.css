@@ -61,8 +61,16 @@
   .staff-main :is(article,.grid > a).bg-white { overflow-wrap: anywhere; }
   .staff-main :is(article,.grid > a).bg-white > img { border-radius: var(--staff-radius) var(--staff-radius) 0 0; }
   .staff-main header + form, .staff-main .staff-filter-wrap form { margin-bottom: 0; }
+  .staff-wizard-picker { display: none; }
   .el1te-admin-app main > div > section[aria-labelledby="login-title"] { border: 0; }
+  @media (max-width:899px) {
+    .staff-wizard-picker { display: block; }
+    .staff-wizard-steps { display: none; }
+  }
   @media (max-width:639px) {
+    html:has(.el1te-admin-app :is(.staff-section-nav,.registration-workspace)) {
+      scroll-padding-block: calc(3.25rem + env(safe-area-inset-top,0px)) calc(4rem + env(safe-area-inset-bottom,0px));
+    }
     .el1te-admin-app main :is(input,select,textarea) { font-size: 1rem; }
     .staff-filter-toggle { display: inline-flex; gap: .5rem; align-items: center; min-height: 44px; padding: .5rem .9rem; border-radius: .75rem; font-weight: 650; font-size: .85rem; background: var(--staff-control); }
     .staff-filter-toggle[aria-expanded=true] { background: var(--staff-tint); color: var(--staff-accent); }
@@ -83,7 +91,9 @@
     .staff-section-nav a { flex: 1; min-width: 0; flex-direction: column; gap: 2px; min-height: 49px; padding: .2rem; font-size: .71rem; }
     .staff-section-nav a[aria-current] { background: var(--staff-tint); box-shadow: none; }
     .staff-main:has(> .staff-section-nav) { padding-bottom: calc(5rem + env(safe-area-inset-bottom,0px)); }
-    .staff-main:has(> .staff-section-nav) :focus-visible { scroll-margin-block: 4rem calc(5rem + env(safe-area-inset-bottom,0px)); }
+    .staff-main .staff-wizard-footer { bottom: calc(50px + .6rem + env(safe-area-inset-bottom,0px)); }
+    .staff-main .staff-wizard-footer :is(button,a) { padding-inline: .55rem; }
+    .staff-main .staff-wizard-footer .staff-wizard-back { display: none; }
   }
   /* The inner Duo in either orientation has room for persistent workspace navigation. */
   @media (min-width:640px) {

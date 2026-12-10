@@ -1,4 +1,5 @@
-// Run only against the disposable local web server configured with admin-visual-fixture.mjs.
+// Run only against the disposable local web server configured with admin-visual-fixture.mjs
+// and LEGACY_MEDIA_ARCHIVE_ENABLED=true.
 // Usage: node scripts/check-admin-layout.mjs /absolute/output/directory [route substring]
 import { chromium, webkit } from "@playwright/test";
 import { readdir, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -24,7 +25,7 @@ const manifest = JSON.parse(await readFile(new URL("../public/admin/manifest.web
 assert.equal(manifest.display,"standalone");
 assert(manifest.scope.startsWith("/admin") && pages.every(route => route.startsWith(manifest.scope)), "Admin dashboard and nested pages should stay in the shortcut");
 const rows = [], failures = [];
-const modes = [["phone",390,844],["duo-cover",466,678],["duo-portrait",669,951],["duo-landscape",951,669],["desktop",1440,900],
+const modes = [["small-phone",320,700],["phone",390,844],["duo-cover",466,678],["duo-portrait",669,951],["duo-landscape",951,669],["desktop",1440,900],
   ["duo-standalone-portrait",669,951],["duo-standalone-landscape",951,669]];
 const selected = modes.filter(([mode]) => !process.env.ADMIN_QA_MODES || process.env.ADMIN_QA_MODES.split(",").includes(mode));
 assert(selected.length,"Choose at least one valid visual mode");
@@ -63,7 +64,9 @@ try {
         if(!auth) assert.equal(await page.getByRole("navigation",{name:"Admin navigation",exact:true}).isVisible(),width>=640 && url!=="/admin/boosters","rail visibility");
         if(url==="/admin/registration") await page.getByRole("button",{name:"Review Jordan",exact:true}).waitFor({timeout:15000});
         const key=url.replace(/^\/admin\/?/,"").replaceAll("/","-").replace("?view=","-")||"dashboard";
-        await page.screenshot({path:path.join(output,mode+"_"+key+".png"),animations:"disabled"});
+        const screenshot = suffix => page.screenshot({path:path.join(output,mode+"_"+key+suffix+".png"),animations:"disabled",caret:"initial"});
+        if (url === "/admin/password-reset") await page.getByRole("link", {name:"Return to sign in"}).waitFor();
+        await screenshot("");
         if(url==="/admin/registration") {
           await page.getByRole("button",{name:"Review Jordan",exact:true}).click();
           const actions = page.getByRole("group",{name:"Contact parent or guardian"});
@@ -72,9 +75,46 @@ try {
           const email = await actions.getByRole("link",{name:"Email"}).boundingBox();
           assert(call && text && email && Math.abs(call.y-text.y) < 2 && Math.abs(call.y-email.y) < 2,
             "Call, Text, and Email should share a row");
-          await page.screenshot({path:path.join(output,mode+"_registration-record.png"),animations:"disabled"});
+          await screenshot("-record");
           await page.getByRole("button",{name:"Back to queue"}).click();
           await page.getByRole("button",{name:"Review Jordan",exact:true}).waitFor();
+          await page.getByRole("button",{name:"Returning Check-Ins",exact:true}).click();
+          await page.getByRole("button",{name:"Review Morgan",exact:true}).click();
+          await page.getByText("Add or edit second guardian email").click();
+          await page.getByLabel("Second guardian email",{exact:true}).waitFor();
+          const saveGuardian = page.getByRole("button",{name:"Save second guardian email"});
+          await saveGuardian.evaluate(element => element.scrollIntoView({block:"center"}));
+          await saveGuardian.click({trial:true});
+          await screenshot("-returning-guardian");
+        }
+        if (url === "/admin/club-roster") {
+          await page.getByRole("link", {name:"Back to member tools"}).waitFor();
+          assert.equal(await page.locator('#admin-navigation-panel a[href="/admin/registration"]').getAttribute("aria-current"), "page");
+          await page.getByText("Manage Booster approvers").click();
+          await page.getByRole("button", {name:"Demo Staff: Enabled"}).waitFor();
+        }
+        if (url === "/admin/store/products/new") {
+          const footer = page.locator(".staff-wizard-footer");
+          const submit = footer.getByRole("button",{name:"Save product"});
+          if (width < 640) {
+            const nav = await page.getByRole("navigation",{name:"Merchandise workspace"}).boundingBox();
+            const bounds = await submit.boundingBox();
+            assert(nav && bounds && bounds.y+bounds.height <= nav.y+1,"Product save button overlaps bottom navigation");
+          }
+          if (width < 900) await page.getByLabel(/Setup step/).selectOption("4");
+          else await page.getByRole("navigation",{name:"Product setup progress"}).getByRole("button",{name:/Preview/}).click();
+          await page.getByRole("heading",{name:"Review product"}).waitFor();
+          await screenshot("-preview");
+        }
+        if (url === "/admin/boosters") {
+          await page.getByRole("link",{name:"Back to club roster"}).waitFor();
+          await page.getByLabel("Note to author").waitFor();
+          await context.addCookies([{name:"el1te_admin_session",value:"local-visual-booster",url:base}]);
+          await page.reload();
+          assert.equal(await page.getByRole("link",{name:"Back to club roster"}).count(),0);
+          await page.getByRole("button",{name:"New announcement"}).click();
+          await page.getByRole("heading",{name:"Draft an announcement"}).waitFor();
+          await screenshot("-author");
         }
         rows.push({mode,url,h,width,height});
       } catch(error) {failures.push({mode,url,error:String(error).split("\n")[0]}); console.error("FAIL",JSON.stringify(failures.at(-1))); }

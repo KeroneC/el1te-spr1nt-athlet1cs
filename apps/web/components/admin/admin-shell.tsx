@@ -51,7 +51,8 @@ export function AdminShell({ user, children }: { user: CurrentUser; children: Re
     window.requestAnimationFrame(() => openButton.current?.focus());
   }
   const navigation = user.role === "SuperAdmin" ? [...active, { href: "/admin/users", label: "Access control", icon: ShieldCheck, exact: false }] : active;
-  const section = navigation.find(item => item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/"))?.label ?? "Dashboard";
+  const currentPath = pathname === "/admin/club-roster" ? "/admin/registration/operations" : pathname;
+  const section = navigation.find(item => item.exact ? currentPath === item.href : currentPath === item.href || currentPath.startsWith(item.href + "/"))?.label ?? "Dashboard";
   const storeTabs = [
     ["Overview", "/admin/store"], ["Orders", "/admin/store/orders"], ["Catalog", "/admin/store/products"],
     ["Stock", "/admin/store/inventory"], ["Categories", "/admin/store/categories"]
@@ -63,7 +64,9 @@ export function AdminShell({ user, children }: { user: CurrentUser; children: Re
   const selectedTab = tabs && closest(tabs).find(([,href]) => pathname === href || pathname.startsWith(href + "/"));
   const parent = closest([...navigation.filter(item => !item.exact).map(item => [item.label, item.href] as const), ...storeTabs])
     .find(([,href]) => pathname.startsWith(href + "/"));
-  const backLink = pathname === "/admin" ? null : { href: parent?.[1] ?? "/admin", label: parent ? `Back to ${parent[0].toLowerCase()}` : "Back to dashboard" };
+  const backLink = pathname === "/admin" ? null : pathname === "/admin/club-roster"
+    ? { href: "/admin/registration/operations", label: "Back to member tools" }
+    : { href: parent?.[1] ?? "/admin", label: parent ? `Back to ${parent[0].toLowerCase()}` : "Back to dashboard" };
   const contextualBack = pathname === "/admin/registration" ? backAction : null;
   return <div className="el1te-staff-shell min-h-screen bg-slate-100 lg:grid lg:grid-cols-[248px_1fr]" onKeyDown={event => {
     if (open && event.key === "Escape") { event.preventDefault(); closeNavigation(); }
@@ -73,7 +76,7 @@ export function AdminShell({ user, children }: { user: CurrentUser; children: Re
       <div className="staff-brand"><Link href="/admin" aria-label="El1te Admin dashboard" onClick={() => { if (open) closeNavigation(); }}><span aria-hidden="true">E<span>1</span></span><b>El1te Admin</b></Link><button ref={closeButton} type="button" onClick={closeNavigation} className="flex min-h-11 min-w-11 items-center justify-center lg:hidden" aria-label="Close navigation"><X size={20} aria-hidden="true" /></button></div>
       <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Admin navigation">
         <p className="px-3 text-xs font-bold uppercase text-slate-400">Workspace</p>
-        <ul className="mt-2 space-y-1">{navigation.map((item) => { const selected = item.exact ? pathname === item.href : pathname.startsWith(item.href); const Icon = item.icon; return <li key={item.href}><Link href={item.href} aria-label={item.label} title={item.label} onClick={() => { if (open) closeNavigation(); }} aria-current={selected ? "page" : undefined} className="staff-nav-link"><Icon size={19} aria-hidden="true" /><span>{item.label}</span>{selected && <ChevronRight size={16} className="ml-auto" />}</Link></li>; })}</ul>
+        <ul className="mt-2 space-y-1">{navigation.map((item) => { const selected = item.exact ? currentPath === item.href : currentPath === item.href || currentPath.startsWith(item.href + "/"); const Icon = item.icon; return <li key={item.href}><Link href={item.href} aria-label={item.label} title={item.label} onClick={() => { if (open) closeNavigation(); }} aria-current={selected ? "page" : undefined} className="staff-nav-link"><Icon size={19} aria-hidden="true" /><span>{item.label}</span>{selected && <ChevronRight size={16} className="ml-auto" />}</Link></li>; })}</ul>
       </nav>
     </aside>
     <div className="min-w-0" inert={open}>

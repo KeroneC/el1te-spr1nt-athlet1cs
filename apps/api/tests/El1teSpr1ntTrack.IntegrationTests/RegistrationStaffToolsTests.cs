@@ -103,6 +103,23 @@ public sealed class RegistrationStaffToolsTests
     }
 
     [Fact]
+    public async Task RosterOnlyOffersBoosterReviewToAnActiveDesignatedApprover()
+    {
+        await using var db = Database();
+        var staff = await Seed(db);
+        var controller = new ClubRosterController(db) { ControllerContext = Identity(staff.Id) };
+        Assert.False(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
+
+        staff.BoosterApprover = true;
+        await db.SaveChangesAsync(Ct);
+        Assert.True(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
+
+        staff.IsActive = false;
+        await db.SaveChangesAsync(Ct);
+        Assert.False(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
+    }
+
+    [Fact]
     public async Task DashboardSummarizesLatestAvailableSeasonWithoutReturningFamilyData()
     {
         await using var db = Database();

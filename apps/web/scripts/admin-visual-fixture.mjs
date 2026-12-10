@@ -18,30 +18,47 @@ const season = { year: 2027, title: "Demo season", revision: "example", isOpen: 
   openingDate: "2026-11-27", availability: { publicState: "Open", openingBlockedReason: null } };
 const athlete = { id: "example", athleteFirstName: "Jordan", status: "FollowUp", revision: "example", kind: "Application",
   receiptReference: "EL-EXAMPLE", transfer: "NotNeeded", competitionReady: false, submittedAtUtc: at };
+const returning = { ...athlete, id: "returning-example", athleteFirstName: "Morgan", kind: "Returning", status: "Enrolled", receiptReference: "EL-RETURNING" };
 const rows = { "contact-submissions": contact, "orders": order, "products": catalog, "invitations": { ...common, status: "Pending" },
   "media": { ...common,title:"Club mark",publicUrl:"/brand/el1te-mark-black.png",altText:"Club mark",width:1000,height:1000,fileSizeBytes:30000 },
   "inventory": { ...common, productId: "tee", variantId: "youth-medium", productName: "Club training tee", variantName: "Youth medium", sku: "TEE-YM", onHandQuantity: 14, reservedQuantity: 2, availableQuantity: 12, isLowStock: false, isSoldOut: false },
   "activity": { ...common, action: "Updated", actorDisplayName: "Demo Staff", summary: "Updated the sample record." } };
 const page = items => ({ items, totalCount: items.length, page: 1, pageSize: 20, totalPages: 1 });
 const listNames = new Set(["users","announcements","events","coaches","contact-submissions","sponsors","gallery-albums","faqs","content-blocks","hall-of-fame-inductees","media","all-americans","products","orders","activity","invitations","inventory"]);
-createServer((req,res) => {
+createServer(async (req,res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
   const json = (status, value) => { res.writeHead(status, {"Content-Type":"application/json","Cache-Control":"no-store"}); res.end(JSON.stringify(value)); };
-  if (req.headers.authorization !== "Bearer local-visual-fixture") return json(401,{});
-  if (req.method === "POST" && path === "/api/admin/registration/queue") return json(200,{items:[athlete],count:1,page:1,totalPages:1,bucketCounts:{AllActive:1,New:0,FollowUp:1,AwaitingFamily:0,Interested:0,NotInterested:0,Enrolled:0,Closed:0,Duplicates:0}});
-  if (req.method === "POST" && path === "/api/admin/registration/detail") return json(200,{ ...athlete, athleteLastName:"Example",guardianName:contact.name,guardianEmail:contact.email,guardianPhone:contact.phone,history:[],seasonYear:2027 });
+  const booster = req.headers.authorization === "Bearer local-visual-booster";
+  if (!booster && req.headers.authorization !== "Bearer local-visual-fixture") return json(401,{});
+  if (booster && !["/api/auth/me", "/api/admin/club/announcements"].includes(path)) return json(403,{});
+  if (req.method === "POST" && ["/api/admin/registration/queue", "/api/admin/registration/detail"].includes(path)) {
+    let raw = "";
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 8192) return json(413,{});
+    }
+    let input;
+    try { input = JSON.parse(raw); } catch { return json(400,{}); }
+    if (path.endsWith("/queue")) {
+      const isReturning = input.kind === "Returning";
+      return json(200,{items:[isReturning ? returning : athlete],count:1,page:1,totalPages:1,bucketCounts:{AllActive:1,New:0,FollowUp:isReturning?0:1,AwaitingFamily:0,Interested:0,NotInterested:0,Enrolled:isReturning?1:0,Closed:0,Duplicates:0}});
+    }
+    return json(200,{ ...(input.id === returning.id ? returning : athlete), athleteLastName:"Example",guardianName:contact.name,
+      guardianEmail:contact.email,guardianPhone:contact.phone,history:[],seasonYear:2027 });
+  }
   if (req.method !== "GET") return json(405,{message:"Read-only visual fixture"});
-  if (path === "/api/auth/me") return json(200,{...common,role:"SuperAdmin",firstName:"Demo",displayName:"Demo Staff"});
-  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season],total:1,recipientCount:1,athletes:[
+  if (path === "/api/auth/me") return json(200,{...common,role:booster ? "Booster" : "SuperAdmin",firstName:"Demo",displayName:booster ? "Demo Booster" : "Demo Staff"});
+  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season,{...season,year:2026,title:"Prior season"}],total:1,recipientCount:1,canReviewAnnouncements:true,athletes:[
     {id:"example",athleteFirstName:"Jordan",athleteLastName:"Example",kind:"Application",reason:"Enrolled",receiptReference:"EL-EXAMPLE",primary:"Included",secondary:"Not recorded"}
   ]});
   if (path === "/api/admin/club/approvers") return json(200,[{id:"example",name:"Demo Staff",boosterApprover:true}]);
-  if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:false,approver:true,booster:false,announcements:[
+  if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:false,approver:!booster,booster,announcements:[
     {id:"example",subject:"Spring volunteer check-in",body:"Please check the schedule before practice.",seasonYear:2027,
       boosterSubmitted:true,previewRecipientCount:1}
   ]});
   if (path === "/api/admin/registration/seasons") return json(200,{seasons:[season],counts:[],closeoutEligibleYears:[],canUseTools:true});
   if (path === "/api/admin/registration/tools") return json(200,{allowed:true,canManage:true,emailEnabled:false,exportEnabled:false,activeYear:2027});
+  if (path === "/api/admin/registration/tools-team") return json(200,[{id:"example",name:"Demo Staff",enabled:true}]);
   if (path === "/api/admin/registration/dashboard") return json(200,{year:2027,intake:"Open",needsFollowUp:1,applications:3,returning:1,enrolled:2});
   if (path === "/api/admin/site-settings") return json(200,{clubName:"El1te Spr1nt Athlet1cs"});
   if (path === "/api/admin/store/categories") return json(200,[{...common,name:"Team apparel",productCount:1}]);

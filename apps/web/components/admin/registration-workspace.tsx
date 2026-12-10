@@ -394,7 +394,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         </select><ChevronDown size={15} aria-hidden="true" />
       </div>
     </header>}
-    <RegistrationNavigation active={view === "Settings" ? "settings" : "inbox"} showTools={Boolean(overview.canUseTools || canCloseout)}
+    <RegistrationNavigation active={view === "Settings" ? "settings" : "inbox"}
       busy={Boolean(pending)} inboxDisabled={!current} onInbox={() => view === "Settings" ? navigate("Application") : backToQueue()}
       onSettings={() => navigate("Settings")} />
     {view !== "Settings" && !detail && <div className={styles.segments} role="group" aria-label="Registration workspace views">

@@ -10,12 +10,12 @@ export function FormNotice({ message, success = false, referenceId }: { message:
 export function FormSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return <section className="border border-slate-200 bg-white p-5 sm:p-6"><h2 className="text-lg font-black text-track-ink">{title}</h2>{description && <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>}<div className="mt-5 grid gap-5 sm:grid-cols-2">{children}</div></section>;
 }
-export function Field({ label, name, error, hint, className = "", ...props }: { label: string; name: string; error?: string; hint?: string; className?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+export function Field({ label, name, id = name, error, hint, className = "", ...props }: { label: string; name: string; error?: string; hint?: string; className?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   if (name === "imageUrl" || name === "logoUrl") {
     return <div className={className}><MediaPicker name={name} label={label.replace(" URL", "")} defaultValue={String(props.defaultValue ?? "")} error={error} /></div>;
   }
-  const errorId = `${name}-error`; const hintId = `${name}-hint`;
-  return <div className={className}><label htmlFor={name} className="mb-2 block text-sm font-bold text-track-ink">{label}</label><input id={name} name={name} {...props} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : hint ? hintId : undefined} className="min-h-11 w-full border border-slate-300 px-3 outline-none focus:border-track-red focus:ring-2 focus:ring-track-red/20" />{hint && !error && <p id={hintId} className="mt-1 text-xs leading-5 text-slate-500">{hint}</p>}{error && <p id={errorId} className="mt-1 text-sm font-semibold text-red-700">{error}</p>}</div>;
+  const errorId = `${id}-error`; const hintId = `${id}-hint`;
+  return <div className={className}><label htmlFor={id} className="mb-2 block text-sm font-bold text-track-ink">{label}</label><input id={id} name={name} {...props} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : hint ? hintId : undefined} className="min-h-11 w-full border border-slate-300 px-3 outline-none focus:border-track-red focus:ring-2 focus:ring-track-red/20" />{hint && !error && <p id={hintId} className="mt-1 text-xs leading-5 text-slate-500">{hint}</p>}{error && <p id={errorId} className="mt-1 text-sm font-semibold text-red-700">{error}</p>}</div>;
 }
 export function TextArea({ label, name, error, className = "", ...props }: { label: string; name: string; error?: string; className?: string } & React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const id = `${name}-error`; return <div className={className}><label htmlFor={name} className="mb-2 block text-sm font-bold text-track-ink">{label}</label><textarea id={name} name={name} {...props} aria-invalid={Boolean(error)} aria-describedby={error ? id : undefined} className="w-full border border-slate-300 px-3 py-2 outline-none focus:border-track-red focus:ring-2 focus:ring-track-red/20" />{error && <p id={id} className="mt-1 text-sm font-semibold text-red-700">{error}</p>}</div>;
