@@ -586,21 +586,15 @@ test("families and staff can complete both registration paths through the browse
     });
 
     await test.step("only designated staff can export and an update is queued once for a sibling household", async () => {
-      const contacts = [
-        { athleteKey: "gc-fixture-1", athleteName: "Jordan Fixture", contactName: "Guardian Fixture", email: guardianEmail, registrationReference: appReference },
-        { athleteKey: "gc-fixture-2", athleteName: "Morgan Fixture", contactName: "Guardian Fixture", email: guardianEmail.toUpperCase() },
-        { contactName: "Staff Fixture", email: "roster-staff@example.test" }
-      ];
-      const rosterPreview = await page.request.post("/api/admin/club/import-preview", { data: { year, contacts } });
-      expect(rosterPreview.ok(), await rosterPreview.text()).toBe(true);
-      const staged = await rosterPreview.json();
-      expect(staged).toMatchObject({ additions: 3, matches: 0, issues: [] });
-      const imported = await page.request.post("/api/admin/club/import-confirm", {
-        data: { year, contacts, confirmed: true, preview: staged.preview }
-      });
-      expect(imported.ok(), await imported.text()).toBe(true);
-      const repeated = await page.request.post("/api/admin/club/import-preview", { data: { year, contacts } });
-      expect(await repeated.json()).toMatchObject({ additions: 0, matches: 3, issues: [] });
+      expect((await page.request.post("/api/admin/club/import-preview", { data: { year } })).status()).toBe(404);
+      const rosterResponse = await page.request.get("/api/admin/club/roster");
+      const rosterBody = await rosterResponse.text();
+      expect(rosterResponse.ok(), rosterBody).toBe(true);
+      expect(rosterBody).not.toContain(guardianEmail);
+      expect(JSON.parse(rosterBody)).toMatchObject({ total: 2, recipientCount: 1, athletes: expect.arrayContaining([
+        expect.objectContaining({ athleteFirstName: "Jordan", kind: "Application", reason: "Enrolled" }),
+        expect.objectContaining({ athleteFirstName: "Morgan", kind: "Returning", reason: "Enrolled" })
+      ]) });
       const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
       expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
       const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
@@ -682,13 +676,14 @@ test("families and staff can complete both registration paths through the browse
       const submitted = await booster.request.put(draft, {data:{subject:"Synthetic Booster notice",body:"A fictional event update.",submit:true}});
       expect(submitted.ok(), await submitted.text()).toBe(true);
       const {id} = await submitted.json();
-      const state = async () => {
+      const state = async (recipientCount = 1) => {
         const response = await booster.request.get(announcements);
         const raw = await response.text();
         expect(response.ok(), raw).toBe(true);
         expect(raw).not.toContain(guardianEmail);
+        expect(raw).not.toContain("second-booster-household@example.test");
         const workspace = JSON.parse(raw);
-        expect(workspace.count).toBe(1);
+        expect(workspace.count).toBe(recipientCount);
         return workspace.announcements.find((row:{ id:string }) => row.id === id);
       };
       let message = await state();
@@ -702,15 +697,19 @@ test("families and staff can complete both registration paths through the browse
       expect(message.approvedAtUtc).toBeNull();
       expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
       message = await state();
-      const changeContacts = [{athleteKey:"gc-fixture-3",athleteName:"New Fixture",contactName:"Other Guardian",email:"second-booster-household@example.test"}];
-      const newPreview = await page.request.post("/api/admin/club/import-preview",{data:{year,contacts:changeContacts}});
-      expect((await page.request.post("/api/admin/club/import-confirm",{data:{
-        year, contacts:changeContacts, confirmed:true, preview:(await newPreview.json()).preview
-      }})).ok()).toBe(true);
+      const returning = await page.request.post(adminPath + "/queue", { data: { year, kind:"Returning", search:"Morgan" } });
+      const [member] = (await returning.json()).items;
+      const secondEmail = "second-booster-household@example.test";
+      const change = (revision: string, secondaryGuardianEmail: string, confirmed = true) =>
+        page.request.put(adminPath + "/correction", {data:{id:member.id,revision,action:"guardian",secondaryGuardianEmail,confirmed}});
+      expect((await change(member.revision, secondEmail, false)).status()).toBe(400);
+      expect((await change(member.revision, guardianEmail)).status()).toBe(400);
+      const saved = await change(member.revision, secondEmail);
+      expect(saved.ok(), await saved.text()).toBe(true);
+      await state(2);
       expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
-      const roster = await (await page.request.get("/api/admin/club/roster")).json();
-      const newContact = roster.contacts.find((x:{ email:string }) => x.email === changeContacts[0].email);
-      expect((await page.request.put("/api/admin/club/roster-contact", {data:{id:newContact.id,active:true,suppressed:true}})).ok()).toBe(true);
+      expect((await change(member.revision, "")).status()).toBe(409);
+      expect((await change((await saved.json()).revision, "")).ok()).toBe(true);
       expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
       expect((await booster.request.put(draft, {data:{id,revision:message.boosterRevision,subject:message.subject,body:message.body,submit:true}})).ok()).toBe(true);
       message = await state();

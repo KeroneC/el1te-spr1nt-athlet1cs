@@ -32,8 +32,8 @@ createServer((req,res) => {
   if (req.method === "POST" && path === "/api/admin/registration/detail") return json(200,{ ...athlete, athleteLastName:"Example",guardianName:contact.name,guardianEmail:contact.email,guardianPhone:contact.phone,history:[],seasonYear:2027 });
   if (req.method !== "GET") return json(405,{message:"Read-only visual fixture"});
   if (path === "/api/auth/me") return json(200,{...common,role:"SuperAdmin",firstName:"Demo",displayName:"Demo Staff"});
-  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season],contacts:[
-    {id:"example",athleteKey:"fictional-1",athleteName:"Jordan Example",contactName:"Avery Example",email:"avery@example.test",active:true,suppressed:false}
+  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season],total:1,recipientCount:1,athletes:[
+    {id:"example",athleteFirstName:"Jordan",athleteLastName:"Example",kind:"Application",reason:"Enrolled",receiptReference:"EL-EXAMPLE",primary:"Included",secondary:"Not recorded"}
   ]});
   if (path === "/api/admin/club/approvers") return json(200,[{id:"example",name:"Demo Staff",boosterApprover:true}]);
   if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:false,approver:true,booster:false,announcements:[

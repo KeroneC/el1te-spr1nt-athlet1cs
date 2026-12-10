@@ -10,9 +10,9 @@ export type ClubAnnouncement = { id: string; boosterRevision: string; subject: s
 export type ClubWorkspace = { year: number | null; count: number; booster: boolean; approver: boolean;
   enabled: boolean; announcements: ClubAnnouncement[] };
 export type ClubRoster = { year: number | null; seasons: {year:number; title:string}[];
-  contacts: {id:string; athleteKey:string; athleteName:string; contactName:string; email:string; active:boolean; suppressed:boolean}[] };
+  total:number; recipientCount:number; athletes: {id:string; athleteFirstName:string; athleteLastName?:string | null;
+    kind:"Application" | "Returning"; receiptReference:string; reason:string; primary:string; secondary:string}[] };
 export type ClubApprover = {id:string; name:string; boosterApprover:boolean};
-type ImportPreview = { preview:string; additions:number; matches:number; issues:{row:number; message:string}[] };
 const card = "space-y-3 rounded-2xl border border-slate-200 bg-white p-4";
 const primary = "min-h-11 rounded-xl bg-track-red px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondary = "min-h-11 rounded-xl bg-slate-100 px-4 py-2 font-semibold text-track-ink disabled:opacity-50";
@@ -100,26 +100,7 @@ export function BoosterWorkspace({ data }: {data:ClubWorkspace}) {
 }
 
 export function ClubRosterWorkspace({ data, approvers }: {data:ClubRoster; approvers?:ClubApprover[]}) {
-  const [year, setYear] = useState(data.year ?? 0);
-  const [rows, setRows] = useState("");
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
   const {pending, notice, run} = useClubAction();
-  function importData(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const confirmed = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "confirm";
-    void run(async () => {
-      const contacts = rows.split(/\r?\n/).filter(line => line.trim()).map(line => {
-        const fields = line.split("\t");
-        if (fields.length !== 5) throw new Error("Each line needs five tab-separated columns; leave unused columns blank.");
-        const [athleteKey, athleteName, contactName, email, registrationReference] = fields;
-        return {athleteKey, athleteName, contactName, email, registrationReference};
-      });
-      if (confirmed) {
-        await write("import-confirm", "POST", {year, contacts, confirmed:true, preview:preview?.preview});
-        setRows(""); setPreview(null);
-      } else setPreview(await write<ImportPreview>("import-preview", "POST", {year, contacts}));
-    }, confirmed ? "Roster saved. No invitations or emails were sent." : undefined);
-  }
   return <div className="space-y-4">{notice}
     {approvers && <section className={card}><h2 className="font-bold">Booster approvers</h2>
       <p>Enable access only for the designated approvers.</p>
@@ -127,34 +108,21 @@ export function ClubRosterWorkspace({ data, approvers }: {data:ClubRoster; appro
         onClick={() => void run(async () => { await write("approvers", "PUT", {id:a.id, enabled:!a.boosterApprover}); }, "Approval access updated.")}>
         {a.name}: {a.boosterApprover ? "Enabled" : "Off"}</button>)}
     </section>}
-    <form className={card} onSubmit={importData}>
-      <h2 className="font-bold">Import the verified season roster</h2>
-      <label className="block">Season <select value={year} onChange={event => { setYear(Number(event.target.value)); setPreview(null); }}>
-        {data.seasons.map(season => <option key={season.year} value={season.year}>{season.title}</option>)}</select></label>
-      <p>Paste rows without a header: athlete key, athlete name, contact name, email, registration receipt (optional). Separate columns with tabs.
-        Use the same verified athlete key for each guardian. Leave athlete key, name and receipt blank on confirmed staff rows.</p>
-      <TextArea name="rosterRows" label="Verified roster rows" value={rows} maxLength={100_000}
-        onChange={event => { setRows(event.target.value); setPreview(null); }} required />
-      <label className="flex gap-2"><input type="checkbox" required /> I verified that these are confirmed staff or guardians of confirmed athletes.</label>
-      <div className="flex flex-wrap gap-2"><button className={secondary} value="preview" disabled={pending || !year}>Preview import</button>
-        {preview && !preview.issues.length && <button className={primary} value="confirm" disabled={pending}>Import verified rows</button>}</div>
-      {preview && <div aria-live="polite"><p>{preview.additions} new relationships · {preview.matches} existing matches</p>
-        <ul>{preview.issues.map(issue => <li key={issue.row}>Row {issue.row}: {issue.message}</li>)}</ul></div>}
-    </form>
-    <section className={card}><h2 className="font-bold">Current roster · {data.year ?? "No season"}</h2>
+    <section className={card}><h2 className="font-bold">Season roster · {data.year ?? "No season"}</h2>
+      <p>Built from registration. New athletes qualify when enrolled or added to GameChanger; returning athletes qualify when enrolled.</p>
       <nav aria-label="View season roster" className="flex flex-wrap gap-3">
         {data.seasons.map(season => <a key={season.year} href={`/admin/club-roster?year=${season.year}`}
           className="underline" aria-current={season.year === data.year ? "page" : undefined}>{season.year}</a>)}
       </nav>
-      {data.contacts.map(contact => <div key={contact.id} className="flex flex-wrap items-center gap-2 border-t py-2">
-        <span className="min-w-0 flex-1 break-words">{contact.contactName} · {contact.email} · {contact.athleteName || "Staff directory"}</span>
-        <button type="button" className={secondary} disabled={pending}
-          onClick={() => void run(async () => { await write("roster-contact", "PUT", {...contact, active:!contact.active}); }, "Roster eligibility updated.")}>
-          {contact.active ? "Deactivate" : "Reactivate"}</button>
-        {contact.athleteKey && <button type="button" className={secondary} disabled={pending}
-          onClick={() => void run(async () => { await write("roster-contact", "PUT", {...contact, suppressed:!contact.suppressed}); }, "Email suppression updated.")}>
-          {contact.suppressed ? "Remove suppression" : "Suppress email"}</button>}
-      </div>)}
+      <p>{data.total} athletes · {data.recipientCount} unique guardian addresses</p>
+      <p><a href="/admin/registration" className="underline">Open Registration</a> to update an athlete or their guardian contact.</p>
+      {data.total > data.athletes.length && <p>Showing the first {data.athletes.length} athletes.</p>}
+      {!data.total && <p>No athletes qualify for this season yet.</p>}
+      <ul>{data.athletes.map(athlete => <li key={athlete.id} className="space-y-1 border-t py-3">
+        <p className="break-words font-semibold">{athlete.athleteFirstName} {athlete.athleteLastName}</p>
+        <p>{athlete.reason} · {athlete.kind === "Returning" ? "Returning check-in" : "New application"} · {athlete.receiptReference}</p>
+        <p className="text-sm text-slate-600">Primary: {athlete.primary} · Second guardian: {athlete.secondary}</p>
+      </li>)}</ul>
     </section>
   </div>;
 }

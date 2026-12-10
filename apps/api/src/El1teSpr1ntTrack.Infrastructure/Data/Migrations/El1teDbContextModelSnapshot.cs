@@ -3154,6 +3154,9 @@ namespace El1teSpr1ntTrack.Infrastructure.Data.Migrations
                     b.Property<bool>("UsesClubRoster")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("UsesRegistrationRoster")
+                        .HasColumnType("bit");
+
                     b.HasKey("Id");
 
                     b.HasIndex("SeasonYear", "QueuedAtUtc");

@@ -100,11 +100,12 @@ public sealed class BoosterAnnouncementsController(El1teDbContext db, IClock clo
         if (update is null)
         {
             update = new() { CreatedByUserId = Actor, SeasonYear = year.Value, CreatedAtUtc = clock.UtcNow,
-                IsBoosterAnnouncement = true, UsesClubRoster = true };
+                IsBoosterAnnouncement = true };
             db.RegistrationMemberUpdates.Add(update);
         }
         var recipients = await RegistrationToolsRules.RosterAudience(db, year.Value, token);
         if (request.Submit && recipients.Length is < 1 or > 500) return Conflict(Error("The audience must contain 1–500 guardian addresses."));
+        update.UsesRegistrationRoster = true;
         update.Subject = subject;
         update.Body = body;
         update.BoosterSubmitted = request.Submit;
@@ -152,6 +153,7 @@ public sealed class BoosterAnnouncementsController(El1teDbContext db, IClock clo
         }
         else
         {
+            if (!update.UsesRegistrationRoster) return Conflict(Error("The roster source changed. Submit a fresh preview."));
             var recipients = await RegistrationToolsRules.RosterAudience(db, year.Value, token);
             if (recipients.Length is < 1 or > 500 || update.AudienceDigest != RegistrationToolsRules.AudienceDigest(recipients))
                 return Conflict(Error("The guardian list changed. Ask the author to submit a fresh preview."));
