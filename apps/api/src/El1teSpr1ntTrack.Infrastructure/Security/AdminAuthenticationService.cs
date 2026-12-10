@@ -40,7 +40,7 @@ public sealed class AdminAuthenticationService(
         var user = await dbContext.Users.FirstOrDefaultAsync(value => value.Email == email, cancellationToken);
         var now = clock.UtcNow;
 
-        if (user is null || user.Role is not (UserRole.Admin or UserRole.SuperAdmin))
+        if (user is null || user.Role is not (UserRole.Admin or UserRole.SuperAdmin or UserRole.Booster))
         {
             BCrypt.Net.BCrypt.Verify(request.Password ?? string.Empty, DummyPasswordHash);
             await RecordAttemptAsync("admin-login", clientPartition, false, cancellationToken);
@@ -150,7 +150,7 @@ public sealed class AdminAuthenticationService(
         await RecordAttemptAsync("admin-password-reset-account", email, true, cancellationToken);
         var user = await dbContext.Users.FirstOrDefaultAsync(value =>
             value.Email == email && value.IsActive &&
-            (value.Role == UserRole.Admin || value.Role == UserRole.SuperAdmin), cancellationToken);
+            (value.Role == UserRole.Admin || value.Role == UserRole.SuperAdmin || value.Role == UserRole.Booster), cancellationToken);
         if (user is null)
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -204,7 +204,7 @@ public sealed class AdminAuthenticationService(
         var valid = await dbContext.AdminPasswordResets.AsNoTracking().AnyAsync(value =>
             value.TokenHash == Hash(token) && value.UsedAtUtc == null && value.RevokedAtUtc == null &&
             value.ExpiresAtUtc > now && value.User.IsActive &&
-            (value.User.Role == UserRole.Admin || value.User.Role == UserRole.SuperAdmin), cancellationToken);
+            (value.User.Role == UserRole.Admin || value.User.Role == UserRole.SuperAdmin || value.User.Role == UserRole.Booster), cancellationToken);
         return new AdminPasswordResetInspectionDto(valid);
     }
 
@@ -222,7 +222,7 @@ public sealed class AdminAuthenticationService(
             : null;
         if (reset is null || reset.UsedAtUtc is not null || reset.RevokedAtUtc is not null ||
             reset.ExpiresAtUtc <= now || !reset.User.IsActive ||
-            reset.User.Role is not (UserRole.Admin or UserRole.SuperAdmin))
+            reset.User.Role is not (UserRole.Admin or UserRole.SuperAdmin or UserRole.Booster))
         {
             throw new CmsRequestValidationException(new Dictionary<string, string[]>
             {

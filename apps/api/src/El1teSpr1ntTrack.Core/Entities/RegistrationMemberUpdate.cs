@@ -7,6 +7,15 @@ public sealed class RegistrationMemberUpdate
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? QueuedAtUtc { get; set; }
+    public bool IsBoosterAnnouncement { get; set; }
+    public bool UsesClubRoster { get; set; }
+    public bool BoosterSubmitted { get; set; }
+    public Guid? BoosterRevision { get; set; }
+    public Guid? ApprovedRosterRevision { get; set; }
+    public Guid? ApprovedByUserId { get; set; }
+    public DateTimeOffset? ApprovedAtUtc { get; set; }
+    public int PreviewRecipientCount { get; set; }
+    public string? ReturnNote { get; set; }
     public string Subject { get; set; } = "";
     public string Body { get; set; } = "";
     public string AudienceDigest { get; set; } = "";

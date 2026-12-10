@@ -53,6 +53,43 @@ public sealed class RegistrationStaffToolsTests
         => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, JsonSerializerOptions.Web);
 
     [Fact]
+    public async Task RosterAudienceExcludesStaffSuppressedAndDuplicatesAndDeduplicatesSiblings()
+    {
+        await using var db = Database();
+        var duplicate = Athlete("Duplicate", IntakeStatus.Enrolled);
+        duplicate.DuplicateOfId = Guid.NewGuid();
+        db.Add(duplicate);
+        db.AddRange(
+            new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-1", Email = "FanFamily@example.test" },
+            new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-2", Email = "fanfamily@example.test" },
+            new ClubRosterContact { SeasonYear = 2027, Email = "staff@example.test" },
+            new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-3", Email = "duplicate@example.test", RegistrationId = duplicate.Id },
+            new ClubRosterContact { SeasonYear = 2027, AthleteKey = "athlete-4", Email = "suppressed@example.test" },
+            new ClubRosterContact { SeasonYear = 2026, AthleteKey = "athlete-4", Email = "suppressed@example.test", Suppressed = true });
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal(new[] { "fanfamily@example.test" }, await RegistrationToolsRules.RosterAudience(db, 2027, Ct));
+        Assert.Empty(await RegistrationToolsRules.Audience(db.RegistrationSubmissions, 2027, Ct));
+    }
+
+    [Fact]
+    public async Task RosterPreviewFlagsMissingAndConflictingAthleteRowsWithoutWriting()
+    {
+        await using var db = Database();
+        var actor = await Seed(db);
+        var controller = new ClubRosterController(db, new Clock()) { ControllerContext = Identity(actor.Id) };
+        var result = Body(await controller.Preview(new(2027,
+        [
+            new("gc-a", "Example Athlete", "Guardian One", "guardian@example.test"),
+            new("gc-a", "Different Athlete", "Guardian Two", "guardian-2@example.test"),
+            new("gc-b", "Second Athlete", "No guardian email", null)
+        ]), Ct));
+        Assert.Equal(1, result.GetProperty("additions").GetInt32());
+        Assert.Equal(2, result.GetProperty("issues").GetArrayLength());
+        Assert.DoesNotContain("guardian@example.test", result.GetRawText());
+        Assert.Empty(db.ClubRosterContacts);
+    }
+
+    [Fact]
     public async Task DashboardSummarizesLatestAvailableSeasonWithoutReturningFamilyData()
     {
         await using var db = Database();

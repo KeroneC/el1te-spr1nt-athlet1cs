@@ -35,12 +35,13 @@ public sealed class RegistrationMemberUpdateWorker(
         await db.RegistrationMemberDeliveries.Where(x => x.State == RegistrationDeliveryState.Sending && x.ClaimedAtUtc < now.AddMinutes(-3))
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.State, RegistrationDeliveryState.NeedsReview)
                 .SetProperty(x => x.Recipient, (string?)null), token);
-        await db.RegistrationMemberUpdates.Where(x => x.QueuedAtUtc == null && x.CreatedAtUtc < now.AddDays(-1)).ExecuteDeleteAsync(token);
+        await db.RegistrationMemberUpdates.Where(x => !x.IsBoosterAnnouncement && x.QueuedAtUtc == null && x.CreatedAtUtc < now.AddDays(-1)).ExecuteDeleteAsync(token);
         var next = await db.RegistrationMemberDeliveries.AsNoTracking()
             .Where(x => x.State == RegistrationDeliveryState.Queued && x.Recipient != null)
             .OrderBy(x => x.Update.QueuedAtUtc).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.Update.SeasonYear, x.Update.CreatedByUserId, x.Update.Subject, x.Update.Body,
-                x.Update.QueuedAtUtc, Recipient = x.Recipient! })
+                x.Update.QueuedAtUtc, x.Update.IsBoosterAnnouncement, x.Update.UsesClubRoster, x.Update.ApprovedByUserId,
+                x.Update.ApprovedRosterRevision, Recipient = x.Recipient! })
             .FirstOrDefaultAsync(token);
         if (next is null) return;
 
@@ -53,10 +54,19 @@ public sealed class RegistrationMemberUpdateWorker(
             var today = IntakeRules.LocalDate(now);
             var canSend = next.QueuedAtUtc >= now.AddDays(-1) && season is not null && season.PurgedAtUtc is null && season.OpeningDate <= today &&
                 !IntakeRules.HasEnded(season, today) &&
-                !await db.RegistrationSeasons.AnyAsync(x => x.Year > next.SeasonYear && x.PurgedAtUtc == null, token) &&
-                await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.RegistrationToolsAccess &&
-                    (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);
-            canSend = canSend && (await RegistrationToolsRules.Audience(db.RegistrationSubmissions, next.SeasonYear, token))
+                !await db.RegistrationSeasons.AnyAsync(x => x.Year > next.SeasonYear && x.PurgedAtUtc == null, token);
+            if (next.IsBoosterAnnouncement)
+            {
+                canSend = canSend && season?.RosterRevision == next.ApprovedRosterRevision &&
+                    await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.Role == UserRole.Booster, token)
+                    && await db.Users.AnyAsync(x => x.Id == next.ApprovedByUserId && x.IsActive &&
+                        (x.Role == UserRole.SuperAdmin || x.Role == UserRole.Admin) && x.BoosterApprover, token);
+            }
+            else canSend = canSend && await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.RegistrationToolsAccess &&
+                (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);
+            canSend = canSend && next.UsesClubRoster == configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey) &&
+                (next.UsesClubRoster ? await RegistrationToolsRules.RosterAudience(db, next.SeasonYear, token) :
+                await RegistrationToolsRules.Audience(db.RegistrationSubmissions, next.SeasonYear, token))
                 .Contains(next.Recipient, StringComparer.Ordinal);
             var pending = db.RegistrationMemberDeliveries.Where(x => x.Id == next.Id && x.State == RegistrationDeliveryState.Queued);
             if (!canSend)
@@ -76,10 +86,10 @@ public sealed class RegistrationMemberUpdateWorker(
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
-            var body = next.Body + "\n\nEl1te Spr1nt Athlet1cs · Current-season club update";
+            var body = next.Body + (next.IsBoosterAnnouncement ? "\n\nEl1te Boosters" : "\n\nEl1te Spr1nt Athlet1cs · Current-season club update");
             var html = "<div style=\"white-space:pre-wrap\">" + HtmlEncoder.Default.Encode(body) + "</div>";
             var sender = scope.ServiceProvider.GetRequiredService<ITransactionalEmailSender>();
-            await sender.SendAsync(new(next.Recipient, next.Subject, body, html), timeout.Token);
+            await sender.SendAsync(new(next.Recipient, next.IsBoosterAnnouncement ? $"[El1te Boosters] {next.Subject}" : next.Subject, body, html), timeout.Token);
             state = RegistrationDeliveryState.Accepted;
         }
         catch (Exception error) when (!token.IsCancellationRequested)

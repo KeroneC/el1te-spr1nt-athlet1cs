@@ -29,6 +29,7 @@ public sealed class RegistrationSeason
     public DateTimeOffset? OpenedAtUtc { get; set; }
     public Guid? OpenedByUserId { get; set; }
     public DateTimeOffset? PurgedAtUtc { get; set; }
+    public Guid? RosterRevision { get; set; }
     public Guid Revision { get; set; } = Guid.NewGuid();
 }
 
@@ -37,6 +38,8 @@ public sealed class RegistrationSubmission
     public Guid Id { get; set; } = Guid.NewGuid();
     public int SeasonYear { get; set; }
     public IntakeKind Kind { get; set; }
+    public IntakeKind? OriginalKind { get; set; }
+    public Guid? DuplicateOfId { get; set; }
     public IntakeChannel Channel { get; set; }
     public string ReceiptReference { get; set; } = "";
     public Guid RequestKey { get; set; }
@@ -81,6 +84,7 @@ public sealed class RegistrationSubmission
 
 public sealed class RegistrationReview
 {
+    public string? Correction { get; set; }
     public bool LeftVoicemail { get; set; }
     public bool FirstView { get; set; }
     public bool? GameChangerChangedTo { get; set; }

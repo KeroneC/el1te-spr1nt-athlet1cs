@@ -74,7 +74,7 @@ public sealed class RegistrationPublicController(El1teDbContext db, IClock clock
         var now = clock.UtcNow;
         var existing = await db.RegistrationSubmissions.AsNoTracking()
             .Where(x => x.SeasonYear == season.Year && x.RequestKey == request.RequestKey)
-            .Select(x => new { x.RequestDigest, x.ReceiptReference, x.AgeGroup, x.Kind, x.ApplicationVersion }).SingleOrDefaultAsync(token);
+            .Select(x => new { x.RequestDigest, x.ReceiptReference, x.AgeGroup, Kind = x.OriginalKind ?? x.Kind, x.ApplicationVersion }).SingleOrDefaultAsync(token);
         if (existing is null && (!IntakeRules.IsOpen(season, now) ||
             await db.RegistrationSeasons.AnyAsync(x => x.Year > season.Year && x.PurgedAtUtc == null, token)))
             return IntakeClosed();

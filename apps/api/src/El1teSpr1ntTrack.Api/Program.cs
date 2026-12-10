@@ -204,6 +204,7 @@ builder.Services.AddSingleton(new RegistrationApplicationAlertSettings(
     allowLocalOrigin: builder.Environment.IsDevelopment()));
 builder.Services.AddHostedService<RegistrationApplicationAlertWorker>();
 builder.Services.AddHostedService<RegistrationMemberUpdateWorker>();
+builder.Services.AddHostedService<ClubRosterRetentionWorker>();
 
 var mediaStorageOptions = builder.Configuration
     .GetSection(MediaStorageOptions.SectionName)

@@ -1,4 +1,4 @@
-export type UserRole = "Parent" | "Athlete" | "Coach" | "Admin" | "SuperAdmin";
+export type UserRole = "Parent" | "Athlete" | "Coach" | "Admin" | "SuperAdmin" | "Booster";
 
 export interface CurrentUser {
   id: string;
@@ -202,11 +202,11 @@ export interface AdminAllAmericanYear extends Omit<AdminAllAmericanYearListItem,
 }
 
 export interface AdminUser {
-  id: string; firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin";
+  id: string; firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin" | "Booster";
   isActive: boolean; createdAtUtc: string; updatedAtUtc: string | null;
 }
 export interface AdminInvitation {
-  id: string; firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin";
+  id: string; firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin" | "Booster";
   status: "Pending" | "Accepted" | "Expired" | "Revoked"; expiresAtUtc: string; createdAtUtc: string;
   invitedByDisplayName: string;
 }
@@ -219,7 +219,7 @@ export interface AdminActivityLog {
   targetId: string | null; summary: string; correlationId: string | null;
 }
 export interface AdminInvitationDetails {
-  firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin"; expiresAtUtc: string;
+  firstName: string; lastName: string; email: string; role: "Admin" | "SuperAdmin" | "Booster"; expiresAtUtc: string;
 }
 
 export type StoreProductStatus = "Draft" | "Published" | "Archived";

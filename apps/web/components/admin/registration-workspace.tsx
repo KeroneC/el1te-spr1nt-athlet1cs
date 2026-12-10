@@ -32,6 +32,7 @@ const buckets = {
   Interested: { label: "Interested", statuses: ["Interested", "Offered", "PaperworkReceived"] },
   Enrolled: { label: "Enrolled", statuses: ["Enrolled"] },
   NotInterested: { label: "Not this season", statuses: ["NotInterested"] },
+  Duplicates: { label: "Duplicates", statuses: [] },
   Closed: { label: "Archive", statuses: ["Closed"] }
 } satisfies Record<string, { label: string; statuses: Status[] }>;
 type Bucket = keyof typeof buckets;
@@ -71,11 +72,13 @@ type Season = {
 };
 type Count = { seasonYear: number; channel: "Direct" | "Facebook" | "Instagram"; visits: number; applications: number; returning: number; enrolled: number };
 export type RegistrationOverview = { seasons: Season[]; counts: Count[]; closeoutEligibleYears: number[]; canUseTools?: boolean };
-type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string; lastReview?: Activity | null; addedToGameChanger?: boolean };
+type Row = { id: string; revision: string; receiptReference: string; athleteFirstName: string; status: Status; transfer: Transfer; competitionReady: boolean; submittedAtUtc: string; lastReview?: Activity | null; addedToGameChanger?: boolean; duplicateOfId?: string | null };
 type Review = { status: Status; transfer: Transfer; photoConsent: Consent; competitionReady: boolean; addedToGameChanger?: boolean; confirmEnrollmentChange?: boolean };
 type Detail = Row & Review & RegistrationReviewDetailsRecord & {
   seasonYear: number; revision: string;
-  history: (Review & Activity & { reviewer: string | null; changedByUserId: string })[];
+  originalKind?: Kind | null;
+  duplicateOfReference?: string | null;
+  history: (Review & Activity & { reviewer: string | null; changedByUserId: string; correction?: string | null })[];
 };
 type Queue = { items: Row[]; page: number; totalPages: number; count: number; bucketCounts?: Record<QueueView, number> | null };
 type QueueState = { state: "loading" } | { state: "ready"; data: Queue } | { state: "error"; notice: Notice };
@@ -261,7 +264,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
   async function openDetail(id: string) {
     await action("queue", id, async () => {
       let item = await call<Detail>("detail", "POST", { id });
-      if (item.status === "New") {
+      if (item.status === "New" && !item.duplicateOfId) {
         await call("first-view", "PUT", { id });
         retryQueue();
         item = await call<Detail>("detail", "POST", { id });
@@ -271,6 +274,27 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       tell("review");
       showDetail(item);
     }, "Couldn’t open this record. Refresh the queue before trying again.");
+  }
+  async function correctRecord(event: FormEvent<HTMLFormElement>, correction: string) {
+    event.preventDefault();
+    if (!detail || conflict === "record") return;
+    const form = new FormData(event.currentTarget);
+    await action("review", "review", async () => {
+      await call("correction", "PUT", {
+        id: detail.id, revision: detail.revision, action: correction, confirmed: form.has("confirmed"),
+        firstName: form.get("firstName") || undefined, lastName: form.get("lastName") || undefined,
+        dateOfBirth: form.get("dateOfBirth") || undefined, keepReference: form.get("keepReference") || undefined,
+        targetKind: correction === "path" ? (detail.kind === "Application" ? "Returning" : "Application") : undefined
+      });
+      retryQueue();
+      try {
+        showDetail(await call<Detail>("detail", "POST", { id: detail.id }));
+        tell("review", { message: "Correction saved. No email was sent.", success: true });
+      } catch {
+        setConflict("record");
+        tell("review", { message: "Correction saved. Reload the record to see the update." });
+      }
+    }, "Couldn’t confirm the correction. Reload before trying again.");
   }
   function chooseBucket(next: QueueView) {
     if (next === bucket) return;
@@ -477,7 +501,8 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
       <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
       <div className={styles.activity}>
-        <RecordBadges record={detail} /><span>{activityNote(detail, detail.history[0])}</span>
+        {detail.duplicateOfId ? <strong>Duplicate · kept record: {detail.duplicateOfReference ?? "unavailable"}</strong> : <RecordBadges record={detail} />}
+        <span>{activityNote(detail, detail.history[0])}</span>
       </div>
       <div className={styles.contact}>
         <div><p>Parent or guardian</p><strong>{detail.guardianName || "Primary contact"}</strong></div>
@@ -489,14 +514,14 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           <a className={secondary} href={`mailto:${encodeURIComponent(detail.guardianEmail)}`}><Mail size={16} aria-hidden="true" />Email</a>
         </div>
       </div>
-      {detail.status === "FollowUp" && <fieldset className={styles.quickActions}
+      {!detail.duplicateOfId && detail.status === "FollowUp" && <fieldset className={styles.quickActions}
         disabled={Boolean(pending) || conflict === "record" || draft.status !== detail.status || draft.transfer !== detail.transfer ||
           draft.photoConsent !== detail.photoConsent || draft.competitionReady !== detail.competitionReady || draft.addedToGameChanger !== (detail.addedToGameChanger ?? false)}>
         <legend className="sr-only">Family follow-up</legend>
         <button type="button" className={secondary} onClick={() => void triage(detail, "FollowUp", true)}>Log voicemail</button>
         <button type="button" className={secondary} onClick={() => void triage(detail, "Interested")}>Mark interested</button>
       </fieldset>}
-      <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
+      {!detail.duplicateOfId && <form method="post" className={styles.reviewForm} ref={reviewForm} onSubmit={saveReview}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-2" disabled={Boolean(pending) || conflict === "record"}>
           <legend className="sr-only">Review update</legend>
           <SelectField label="Status" name="status"
@@ -528,7 +553,29 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           </div>
           <div className="sm:col-span-2"><button type="submit" className={`${primary} w-full sm:w-auto`}>{pending === "review" ? "Saving review…" : "Save review"}</button></div>
         </fieldset>
-      </form>
+      </form>}
+      <details className={styles.details} key={detail.revision}>
+        <summary>Correct record<ChevronDown size={16} aria-hidden="true" /></summary>
+        {(detail.duplicateOfId ? ["restore"] : ["name", "path", "duplicate"]).map(correction => <form key={correction} method="post"
+          className="my-3 space-y-3" onSubmit={event => void correctRecord(event, correction)}>
+          <fieldset className="space-y-2" disabled={Boolean(pending) || conflict === "record"}>
+            <legend className="font-bold">{{name: "Edit athlete details", path: "Correct signup path", duplicate: "Mark duplicate", restore: "Restore duplicate"}[correction]}</legend>
+            {correction === "name" && <>
+              <Field id="correct-first" name="firstName" label="Athlete first name" defaultValue={detail.athleteFirstName} maxLength={80} required />
+              <Field id="correct-last" name="lastName" label="Athlete legal last name" defaultValue={detail.athleteLastName ?? ""} maxLength={80} />
+              {detail.kind === "Application" && detail.originalKind === "Returning" && !detail.dateOfBirth &&
+                <Field id="correct-dob" name="dateOfBirth" type="date" label="Verified date of birth (if known)" />}
+            </>}
+            {correction === "path" && <p>Move to {detail.kind === "Application" ? "Returning Check-Ins" : "New Applications"} and mark Needs follow-up.
+              {detail.status === "Enrolled" && " This removes the athlete from enrollment and clears competition readiness."}</p>}
+            {correction === "duplicate" && <Field id="correct-reference" name="keepReference" label="Receipt reference of the record to keep" maxLength={20} required />}
+            {correction === "restore" && <p>Restoring brings the record back with its previous status.</p>}
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" required name="confirmed" />
+              {correction === "restore" ? "Confirm restore" : "I verified the athlete’s identity and this correction"}</label>
+            <button type="submit" className={secondary}>{{name: "Save athlete details", path: "Move record", duplicate: "Move to Duplicates", restore: "Restore record"}[correction]}</button>
+          </fieldset>
+        </form>)}
+      </details>
       <Feedback notice={feedback.review} />
       {conflict === "record" && <button type="button" className={secondary} disabled={Boolean(pending)}
         onClick={() => void action("review", "reload-record", async () => {
@@ -550,7 +597,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
         <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />
       </aside>}
       <div><h3 className="font-bold">Review history</h3>{detail.history.length ? <ol className="space-y-2">{detail.history.map((entry, index) =>
-        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {entry.leftVoicemail ? "Left voicemail" : entry.firstView ? "First opened · Needs follow-up" : statusLabels[entry.status]}{entry.gameChangerChangedTo === true ? " · Added to GameChanger" : entry.gameChangerChangedTo === false ? " · Cleared GameChanger badge" : ""}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
+        <li key={index} className="break-words text-sm"><time dateTime={entry.changedAtUtc}>{date(entry.changedAtUtc)}</time> · {entry.reviewer ?? entry.changedByUserId} · {entry.correction || (entry.leftVoicemail ? "Left voicemail" : entry.firstView ? "First opened · Needs follow-up" : statusLabels[entry.status])}{entry.gameChangerChangedTo === true ? " · Added to GameChanger" : entry.gameChangerChangedTo === false ? " · Cleared GameChanger badge" : ""}{detail.kind === "Application" ? ` · ${transferLabels[entry.transfer]} · Photo consent: ${consentLabels[entry.photoConsent]}` : ""}{entry.competitionReady ? " · Competition-ready" : ""}</li>)}</ol> : <p className="text-sm">No staff changes yet.</p>}</div>
     </section> : <>
       <h2 ref={queueHeading} tabIndex={-1} className="sr-only">{view === "Application" ? "New Applications" : "Returning Check-Ins"}</h2>
       <form method="post" className={styles.searchForm}
@@ -588,6 +635,8 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
           disabled={Boolean(pending)} onClick={() => chooseBucket(key)}>{queueLabel(key)} {bucketCounts && <small>{bucketCounts[key]}</small>}</button>)}
         <button type="button" className={styles.archive} aria-pressed={bucket === "Closed"} disabled={Boolean(pending)}
           onClick={() => chooseBucket("Closed")}><Archive size={15} aria-hidden="true" />Archive</button>
+        <button type="button" className={styles.archive} aria-pressed={bucket === "Duplicates"} disabled={Boolean(pending)}
+          onClick={() => chooseBucket("Duplicates")}>Duplicates {bucketCounts?.Duplicates ?? ""}</button>
       </nav>
       <div className={styles.queueBody}><div className={styles.queueHead}>
         <>
@@ -597,13 +646,14 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
               onChange={event => chooseBucket(event.target.value as QueueView)}>
               {inboxViews.map(key => <option key={key} value={key}>{queueLabel(key)}{bucketCounts ? ` (${bucketCounts[key]})` : ""}</option>)}
               <optgroup label="Previously closed"><option value="Closed">Archive</option></optgroup>
+              <option value="Duplicates">Duplicates</option>
             </select>
             <ChevronDown size={16} aria-hidden="true" />
           </div>
           <strong className={styles.wideQueueTitle}>{queueLabel(bucket)}</strong>
         </>
         {queue.state === "ready" && queue.data.count > 0 && <span className={styles.queueCount}
-          data-repeated={bucket !== "Closed" && Boolean(bucketCounts) && !hasFilters(filters)} role="status">
+          data-repeated={bucket !== "Closed" && bucket !== "Duplicates" && Boolean(bucketCounts) && !hasFilters(filters)} role="status">
           {queue.data.count} {queue.data.count === 1 ? "record" : "records"}{hasFilters(filters) ? " · filtered" : ""}
         </span>}
       </div>
@@ -623,12 +673,12 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
               disabled={Boolean(pending)} onClick={() => void openDetail(item.id)}>
               <span className={styles.initial} aria-hidden="true">{item.athleteFirstName.trim().slice(0, 1).toUpperCase()}</span>
               <span className={styles.recordText} data-unread={item.status === "New"}><strong>{item.athleteFirstName}</strong>
-                <span id={`row-status-${item.id}`}><RecordBadges record={item} /></span>
+                <span id={`row-status-${item.id}`}>{item.duplicateOfId ? "Duplicate" : <RecordBadges record={item} />}</span>
                 <span id={`row-note-${item.id}`}>{pending === item.id ? "Opening review…" : activityNote(item)}{item.transfer === "NeedsReview" ? " · Transfer review" : ""}</span>
               </span>
               <ChevronRight size={16} aria-hidden="true" />
             </button>
-            {canQuickTriage(item.status) &&
+            {!item.duplicateOfId && canQuickTriage(item.status) &&
               <button type="button" className={styles.more} aria-label={`Actions for ${item.athleteFirstName}`} aria-expanded={rowActions === item.id}
                 aria-controls={rowActions === item.id ? `actions-${item.id}` : undefined} disabled={Boolean(pending)}
                 onClick={() => { setRowActions(rowActions === item.id ? null : item.id); setConfirmTriage(null); }}><Ellipsis size={20} aria-hidden="true" /></button>}

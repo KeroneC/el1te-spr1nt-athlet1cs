@@ -3,6 +3,7 @@ using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using El1teSpr1ntTrack.Core.Entities;
+using El1teSpr1ntTrack.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace El1teSpr1ntTrack.Api.Controllers.Registration;
@@ -12,10 +13,11 @@ public enum RegistrationExport { AauMembership, AthleticRoster }
 public static class RegistrationToolsRules
 {
     public const string EmailEnabledKey = "RegistrationTools:EnableMemberEmail";
+    public const string RosterEmailEnabledKey = "RegistrationTools:EnableClubRosterEmail";
     public const string ExportEnabledKey = "RegistrationTools:EnableAauExports";
 
     public static IQueryable<RegistrationSubmission> Enrolled(IQueryable<RegistrationSubmission> records, int year)
-        => records.Where(x => x.SeasonYear == year && x.Status == IntakeStatus.Enrolled);
+        => records.Where(x => x.SeasonYear == year && x.Status == IntakeStatus.Enrolled && x.DuplicateOfId == null);
 
     public static async Task<string[]> Audience(IQueryable<RegistrationSubmission> records, int year, CancellationToken token)
     {
@@ -33,6 +35,16 @@ public static class RegistrationToolsRules
 
     public static string AudienceDigest(IEnumerable<string> addresses)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', addresses))));
+
+    public static async Task<string[]> RosterAudience(El1teDbContext db, int year, CancellationToken token)
+    {
+        var contacts = db.ClubRosterContacts.AsNoTracking();
+        var addresses = await contacts.Where(x => x.SeasonYear == year && x.Active && !x.Suppressed && x.AthleteKey != "" &&
+            !contacts.Any(other => other.Suppressed && other.Email == x.Email) &&
+            (x.RegistrationId == null || db.RegistrationSubmissions.Any(s => s.Id == x.RegistrationId && s.DuplicateOfId == null)))
+            .Select(x => x.Email).Distinct().ToArrayAsync(token);
+        return addresses.Select(NormalizeEmail).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+    }
 
     public static string[] Columns(RegistrationExport kind) => kind == RegistrationExport.AthleticRoster
         ? ["First Name", "Last Name", "Gender", "Grade", "DOB"]
