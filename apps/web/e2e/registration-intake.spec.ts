@@ -595,7 +595,6 @@ test("families and staff can complete both registration paths through the browse
         expect.objectContaining({ athleteFirstName: "Jordan", kind: "Application", reason: "Enrolled" }),
         expect.objectContaining({ athleteFirstName: "Morgan", kind: "Returning", reason: "Enrolled" })
       ]) });
-      expect(await page.request.get("/api/admin/club/roster").then(response => response.json())).toMatchObject({ canReviewAnnouncements: false });
       const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
       expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
       const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
@@ -647,7 +646,7 @@ test("families and staff can complete both registration paths through the browse
       expect((await page.request.post(adminPath + "/export-preview", { data: { kind: "AthleticRoster" } })).status()).toBe(403);
     });
 
-    await test.step("Booster access is isolated and sending requires approval of the current draft", async () => {
+    await test.step("Boosters have read-only guardian contacts and can rehearse a direct send", async () => {
       const email = `e2e-booster-${crypto.randomUUID()}@example.test`;
       const password = "SyntheticBooster!2027";
       const invite = await page.request.post("/api/admin/invitations", { data: { firstName: "Test", lastName: "Booster", email, role: "Booster" } });
@@ -664,18 +663,24 @@ test("families and staff can complete both registration paths through the browse
       await expect(booster).toHaveURL(/\/admin\/boosters$/);
       for (const endpoint of ["/api/admin/club/roster", adminPath + "/seasons", "/api/admin/store/dashboard"])
         expect((await booster.request.get(endpoint)).status()).toBe(403);
+      const rosterEndpoint = "/api/admin/club/booster-roster";
+      const roster = await booster.request.get(rosterEndpoint);
+      expect(roster.ok()).toBe(true);
+      expect(roster.headers()["cache-control"]).toContain("no-store");
+      expect(await roster.json()).toMatchObject({total:2, athletes:expect.arrayContaining([
+        expect.objectContaining({athleteFirstName:"Jordan",primary:expect.objectContaining({email:guardianEmail})})
+      ])});
+      expect((await booster.request.put(rosterEndpoint, {data:{}})).status()).toBe(404);
+      expect((await booster.request.put(adminPath + "/correction", {data:{}})).status()).toBe(403);
+      await booster.getByRole("link", {name:"Roster",exact:true}).click();
+      await expect(booster.getByText(guardianEmail,{exact:true}).first()).toBeVisible();
+      await expect(booster.getByRole("button",{name:/save|edit/i})).toHaveCount(0);
       await booster.goto("/admin/registration");
       await expect(booster).toHaveURL(/\/admin\/boosters$/);
-      const approveList = await page.request.get("/api/admin/club/approvers");
-      const rosterApprovers = await approveList.json() as {id:string; name:string}[];
-      const actor = rosterApprovers.find(x => x.name === "E2E Admin");
-      expect(actor).toBeDefined();
-      expect((await page.request.put("/api/admin/club/approvers", {data:{id:actor!.id,enabled:true}})).ok()).toBe(true);
-      expect(await page.request.get("/api/admin/club/roster").then(response => response.json())).toMatchObject({ canReviewAnnouncements: true });
       const announcements = "/api/admin/club/announcements";
       const draft = "/api/admin/club/announcement-draft";
       const action = "/api/admin/club/announcement-action";
-      const submitted = await booster.request.put(draft, {data:{subject:"Synthetic Booster notice",body:"A fictional event update.",submit:true}});
+      const submitted = await booster.request.put(draft, {data:{subject:"Synthetic Booster notice",body:"A fictional event update.",preview:false}});
       expect(submitted.ok(), await submitted.text()).toBe(true);
       const {id} = await submitted.json();
       const state = async (recipientCount = 1) => {
@@ -686,19 +691,17 @@ test("families and staff can complete both registration paths through the browse
         expect(raw).not.toContain("second-booster-household@example.test");
         const workspace = JSON.parse(raw);
         expect(workspace.count).toBe(recipientCount);
+        expect(workspace.simulated).toBe(true);
         return workspace.announcements.find((row:{ id:string }) => row.id === id);
       };
       let message = await state();
-      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).status()).toBe(403);
-      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(403);
-      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
+      const send = (revision: string, confirmed = true) => booster.request.put(action, {data:{id,revision,action:"send",confirmed}});
+      expect((await send(message.boosterRevision)).status()).toBe(409);
+      const preview = (revision: string) => booster.request.put(draft, {data:{id,revision,subject:"Synthetic Booster notice",body:"Edited fictional message.",preview:true}});
+      expect((await preview(message.boosterRevision)).ok()).toBe(true);
       message = await state();
-      expect(message.approvedAtUtc).toBeTruthy();
-      expect((await booster.request.put(draft, {data:{id,revision:message.boosterRevision,subject:message.subject,body:"Edited fictional message.",submit:true}})).ok()).toBe(true);
-      message = await state();
-      expect(message.approvedAtUtc).toBeNull();
-      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
-      message = await state();
+      expect(message.previewReady).toBe(true);
+      expect((await send(message.boosterRevision,false)).status()).toBe(400);
       const returning = await page.request.post(adminPath + "/queue", { data: { year, kind:"Returning", search:"Morgan" } });
       const [member] = (await returning.json()).items;
       const secondEmail = "second-booster-household@example.test";
@@ -709,16 +712,19 @@ test("families and staff can complete both registration paths through the browse
       const saved = await change(member.revision, secondEmail);
       expect(saved.ok(), await saved.text()).toBe(true);
       await state(2);
-      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
+      expect((await send(message.boosterRevision)).status()).toBe(409);
       expect((await change(member.revision, "")).status()).toBe(409);
       expect((await change((await saved.json()).revision, "")).ok()).toBe(true);
-      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).status()).toBe(409);
-      expect((await booster.request.put(draft, {data:{id,revision:message.boosterRevision,subject:message.subject,body:message.body,submit:true}})).ok()).toBe(true);
+      expect((await send(message.boosterRevision)).status()).toBe(409);
+      expect((await preview(message.boosterRevision)).ok()).toBe(true);
       message = await state();
-      expect((await page.request.put(action, {data:{id,revision:message.boosterRevision,action:"approve"}})).ok()).toBe(true);
-      message = await state();
-      expect((await booster.request.put(action, {data:{id,revision:message.boosterRevision,action:"send"}})).ok()).toBe(true);
-      expect((await state()).queuedAtUtc).toBeTruthy();
+      const sent = await send(message.boosterRevision);
+      expect(sent.ok(),await sent.text()).toBe(true);
+      expect((await send(message.boosterRevision)).ok()).toBe(true);
+      expect(await state()).toMatchObject({simulated:1,queued:0,accepted:0});
+      expect(await page.request.get(announcements).then(response => response.json())).toMatchObject({
+        announcements:expect.arrayContaining([expect.objectContaining({id,simulated:1,sentBy:"Test Booster"})])
+      });
     });
 
     await test.step("corrections preserve the original receipt and only hide recoverable duplicates", async () => {

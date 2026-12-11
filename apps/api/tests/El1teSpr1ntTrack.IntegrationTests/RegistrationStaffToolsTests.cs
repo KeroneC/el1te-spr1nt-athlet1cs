@@ -103,20 +103,33 @@ public sealed class RegistrationStaffToolsTests
     }
 
     [Fact]
-    public async Task RosterOnlyOffersBoosterReviewToAnActiveDesignatedApprover()
+    public async Task BoosterRosterOnlyShowsEligibleAthletesAndGuardianContactFields()
     {
         await using var db = Database();
         var staff = await Seed(db);
-        var controller = new ClubRosterController(db) { ControllerContext = Identity(staff.Id) };
-        Assert.False(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
-
-        staff.BoosterApprover = true;
+        var controller = new BoosterAnnouncementsController(db, new Clock(), new ConfigurationBuilder().Build()) { ControllerContext = Identity(staff.Id) };
+        Assert.IsType<ForbidResult>(await controller.Roster(Ct));
+        staff.Role = UserRole.Booster;
+        var enrolled = Athlete("Rostered", IntakeStatus.Enrolled);
+        enrolled.GuardianName = "Primary Fictional";
+        enrolled.SecondaryGuardianName = "Secondary Fictional";
+        enrolled.SecondaryGuardianEmail = "second@example.test";
+        enrolled.SecondaryGuardianPhone = "4125550199";
+        db.AddRange(enrolled, Athlete("NotRostered", IntakeStatus.Interested, IntakeKind.Returning));
         await db.SaveChangesAsync(Ct);
-        Assert.True(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
+        var payload = Body(await controller.Roster(Ct));
+        Assert.Equal(1, payload.GetProperty("total").GetInt32());
+        var member = payload.GetProperty("athletes")[0];
+        Assert.Equal("Primary Fictional", member.GetProperty("primary").GetProperty("name").GetString());
+        Assert.Equal("second@example.test", member.GetProperty("secondary").GetProperty("email").GetString());
+        Assert.Equal("4125550199", member.GetProperty("secondary").GetProperty("phone").GetString());
+        Assert.DoesNotContain("Example Lane", payload.GetRawText());
+        Assert.DoesNotContain("dateOfBirth", payload.GetRawText());
+        Assert.DoesNotContain("receiptReference", payload.GetRawText());
 
         staff.IsActive = false;
         await db.SaveChangesAsync(Ct);
-        Assert.False(Body(await controller.Roster(2027, Ct)).GetProperty("canReviewAnnouncements").GetBoolean());
+        Assert.IsType<ForbidResult>(await controller.Roster(Ct));
     }
 
     [Fact]

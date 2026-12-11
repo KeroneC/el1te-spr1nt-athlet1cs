@@ -30,7 +30,7 @@ createServer(async (req,res) => {
   const json = (status, value) => { res.writeHead(status, {"Content-Type":"application/json","Cache-Control":"no-store"}); res.end(JSON.stringify(value)); };
   const booster = req.headers.authorization === "Bearer local-visual-booster";
   if (!booster && req.headers.authorization !== "Bearer local-visual-fixture") return json(401,{});
-  if (booster && !["/api/auth/me", "/api/admin/club/announcements"].includes(path)) return json(403,{});
+  if (booster && !["/api/auth/me", "/api/admin/club/announcements", "/api/admin/club/booster-roster"].includes(path)) return json(403,{});
   if (req.method === "POST" && ["/api/admin/registration/queue", "/api/admin/registration/detail"].includes(path)) {
     let raw = "";
     for await (const chunk of req) {
@@ -48,13 +48,15 @@ createServer(async (req,res) => {
   }
   if (req.method !== "GET") return json(405,{message:"Read-only visual fixture"});
   if (path === "/api/auth/me") return json(200,{...common,role:booster ? "Booster" : "SuperAdmin",firstName:"Demo",displayName:booster ? "Demo Booster" : "Demo Staff"});
-  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season,{...season,year:2026,title:"Prior season"}],total:1,recipientCount:1,canReviewAnnouncements:true,athletes:[
+  if (path === "/api/admin/club/roster") return json(200,{year:2027,seasons:[season,{...season,year:2026,title:"Prior season"}],total:1,recipientCount:1,athletes:[
     {id:"example",athleteFirstName:"Jordan",athleteLastName:"Example",kind:"Application",reason:"Enrolled",receiptReference:"EL-EXAMPLE",primary:"Included",secondary:"Not recorded"}
   ]});
-  if (path === "/api/admin/club/approvers") return json(200,[{id:"example",name:"Demo Staff",boosterApprover:true}]);
-  if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:false,approver:!booster,booster,announcements:[
+  if (path === "/api/admin/club/booster-roster" && booster) return json(200,{year:2027,total:1,athletes:[
+    {id:"example",athleteFirstName:"Jordan",athleteLastName:"Example",primary:{name:"Avery Example",email:"avery@example.test",phone:"412-555-0100"},secondary:{name:null,email:null,phone:null}}
+  ]});
+  if (path === "/api/admin/club/announcements") return json(200,{year:2027,count:1,enabled:true,simulated:true,booster,announcements:[
     {id:"example",subject:"Spring volunteer check-in",body:"Please check the schedule before practice.",seasonYear:2027,
-      boosterSubmitted:true,previewRecipientCount:1}
+      previewReady:booster,previewRecipientCount:1, queuedAtUtc:booster?null:at,sentBy:"Demo Booster",simulated:booster?0:1}
   ]});
   if (path === "/api/admin/registration/seasons") return json(200,{seasons:[season],counts:[],closeoutEligibleYears:[],canUseTools:true});
   if (path === "/api/admin/registration/tools") return json(200,{allowed:true,canManage:true,emailEnabled:false,exportEnabled:false,activeYear:2027});

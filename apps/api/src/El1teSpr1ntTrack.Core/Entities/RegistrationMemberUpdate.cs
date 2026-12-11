@@ -23,7 +23,7 @@ public sealed class RegistrationMemberUpdate
     public ICollection<RegistrationMemberDelivery> Deliveries { get; set; } = [];
 }
 
-public enum RegistrationDeliveryState { Queued, Sending, Accepted, NeedsReview, Skipped }
+public enum RegistrationDeliveryState { Queued, Sending, Accepted, NeedsReview, Skipped, Simulated }
 
 public sealed class RegistrationMemberDelivery
 {

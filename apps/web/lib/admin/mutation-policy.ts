@@ -5,7 +5,7 @@ export function isAllowedAdminMutation(path: string[], method: "POST" | "PUT" | 
   const [resource, id, action] = path;
   if (!resources.has(resource)) return false;
   if (resource === "club") return path.length === 2 && method === "PUT" &&
-    ["announcement-draft", "announcement-action", "approvers"].includes(id);
+    ["announcement-draft", "announcement-action"].includes(id);
   if (resource === "registration") return path.length === 2 &&
     (method === "PUT" ? ["season", "opening", "review", "triage", "first-view", "correction", "tools-team"].includes(id) :
       method === "POST" && ["queue", "detail", "closeout", "update-preview", "update-send", "export-preview", "export-download"].includes(id));
@@ -64,7 +64,7 @@ function isAllowedStoreMutation(path: string[], method: "POST" | "PUT" | "DELETE
 }
 
 export function isAllowedAdminRead(path: string[]): boolean {
-  if (path[0] === "club") return path.length === 2 && ["roster", "announcements", "approvers"].includes(path[1]);
+  if (path[0] === "club") return path.length === 2 && ["roster", "announcements", "booster-roster"].includes(path[1]);
   if (path[0] === "all-americans") return path.length === 1 || (path.length === 2 && idPattern.test(path[1] ?? ""));
   if (path[0] === "registration") return path.length === 2 && ["seasons", "tools", "tools-team", "updates"].includes(path[1]);
   if (path[0] !== "store") return false;

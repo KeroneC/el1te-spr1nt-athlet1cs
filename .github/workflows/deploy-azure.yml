@@ -3,6 +3,11 @@ name: Deploy Azure Demo
 on:
   workflow_dispatch:
     inputs:
+      enable_booster_email_simulation:
+        description: Let Boosters rehearse sending on demo without delivering any email
+        required: true
+        type: boolean
+        default: false
       ci_run_id:
         description: Successful main CI run ID containing immutable release artifacts
         required: true
@@ -160,7 +165,7 @@ jobs:
         run: |
           az bicep build --file infra/main.bicep
           az deployment group what-if --resource-group "$AZURE_RESOURCE_GROUP" --template-file infra/main.bicep \
-            --parameters environmentName=demo location="$AZURE_LOCATION" namePrefix="$RESOURCE_NAME_PREFIX" \
+            --parameters environmentName=demo demoBoosterEmailSimulation="${{ inputs.enable_booster_email_simulation }}" location="$AZURE_LOCATION" namePrefix="$RESOURCE_NAME_PREFIX" \
               deploymentPrincipalObjectId="$AZURE_DEPLOYMENT_PRINCIPAL_OBJECT_ID" sqlAdminLogin="$SQL_ADMIN_LOGIN" sqlAdminPassword="$SQL_ADMIN_PASSWORD" \
               monitoringAlertEmail="$BUDGET_CONTACT_EMAIL" releaseSha="${{ steps.release.outputs.sha }}" homeAllAmericanShowcaseEnabled=true allAmericansArchiveEnabled=false legacyMediaArchiveEnabled="${{ inputs.enable_private_historical_photos }}" storePublicPreviewEnabled=true storeNavigationMode="${{ inputs.use_internal_store_navigation && 'internal' || 'external' }}" \
               storeEnabled="${{ inputs.enable_square_sandbox_checkout }}" storeCheckoutEnabled="${{ inputs.enable_square_sandbox_checkout }}" squareEnvironment=Sandbox \
@@ -172,7 +177,7 @@ jobs:
         shell: bash
         run: |
           outputs=$(az deployment group create --resource-group "$AZURE_RESOURCE_GROUP" --template-file infra/main.bicep \
-            --parameters environmentName=demo location="$AZURE_LOCATION" namePrefix="$RESOURCE_NAME_PREFIX" \
+            --parameters environmentName=demo demoBoosterEmailSimulation="${{ inputs.enable_booster_email_simulation }}" location="$AZURE_LOCATION" namePrefix="$RESOURCE_NAME_PREFIX" \
               deploymentPrincipalObjectId="$AZURE_DEPLOYMENT_PRINCIPAL_OBJECT_ID" sqlAdminLogin="$SQL_ADMIN_LOGIN" sqlAdminPassword="$SQL_ADMIN_PASSWORD" \
               monitoringAlertEmail="$BUDGET_CONTACT_EMAIL" releaseSha="${{ steps.release.outputs.sha }}" homeAllAmericanShowcaseEnabled=true allAmericansArchiveEnabled=false legacyMediaArchiveEnabled="${{ inputs.enable_private_historical_photos }}" storePublicPreviewEnabled=true storeNavigationMode="${{ inputs.use_internal_store_navigation && 'internal' || 'external' }}" \
               storeEnabled="${{ inputs.enable_square_sandbox_checkout }}" storeCheckoutEnabled="${{ inputs.enable_square_sandbox_checkout }}" squareEnvironment=Sandbox \
