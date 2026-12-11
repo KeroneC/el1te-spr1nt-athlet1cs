@@ -90,8 +90,7 @@ try {
         if (url === "/admin/club-roster") {
           await page.getByRole("link", {name:"Back to member tools"}).waitFor();
           assert.equal(await page.locator('#admin-navigation-panel a[href="/admin/registration"]').getAttribute("aria-current"), "page");
-          await page.getByText("Manage Booster approvers").click();
-          await page.getByRole("button", {name:"Demo Staff: Enabled"}).waitFor();
+          await page.getByRole("link", {name:"Booster send history"}).waitFor();
         }
         if (url === "/admin/store/products/new") {
           const footer = page.locator(".staff-wizard-footer");
@@ -108,13 +107,16 @@ try {
         }
         if (url === "/admin/boosters") {
           await page.getByRole("link",{name:"Back to club roster"}).waitFor();
-          await page.getByLabel("Note to author").waitFor();
+          await page.getByText("Demo send recorded",{exact:true}).waitFor();
           await context.addCookies([{name:"el1te_admin_session",value:"local-visual-booster",url:base}]);
           await page.reload();
           assert.equal(await page.getByRole("link",{name:"Back to club roster"}).count(),0);
           await page.getByRole("button",{name:"New announcement"}).click();
           await page.getByRole("heading",{name:"Draft an announcement"}).waitFor();
           await screenshot("-author");
+          await page.getByRole("link",{name:"Roster",exact:true}).click();
+          await page.getByText("avery@example.test",{exact:true}).waitFor();
+          await screenshot("-roster");
         }
         rows.push({mode,url,h,width,height});
       } catch(error) {failures.push({mode,url,error:String(error).split("\n")[0]}); console.error("FAIL",JSON.stringify(failures.at(-1))); }

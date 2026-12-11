@@ -57,10 +57,12 @@ public sealed class RegistrationMemberUpdateWorker(
                 !await db.RegistrationSeasons.AnyAsync(x => x.Year > next.SeasonYear && x.PurgedAtUtc == null, token);
             if (next.IsBoosterAnnouncement)
             {
-                canSend = canSend && season?.RosterRevision == next.ApprovedRosterRevision &&
+                var rosterRevision = next.ApprovedByUserId is null ? season?.RosterRevision ?? Guid.Empty : season?.RosterRevision;
+                canSend = canSend && !configuration.GetValue<bool>(BoosterAnnouncementsController.SimulateDeliveryKey) &&
+                    rosterRevision == next.ApprovedRosterRevision &&
                     await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.Role == UserRole.Booster, token)
-                    && await db.Users.AnyAsync(x => x.Id == next.ApprovedByUserId && x.IsActive &&
-                        (x.Role == UserRole.SuperAdmin || x.Role == UserRole.Admin) && x.BoosterApprover, token);
+                    && (next.ApprovedByUserId is null || await db.Users.AnyAsync(x => x.Id == next.ApprovedByUserId && x.IsActive &&
+                        (x.Role == UserRole.SuperAdmin || x.Role == UserRole.Admin) && x.BoosterApprover, token));
             }
             else canSend = canSend && await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.RegistrationToolsAccess &&
                 (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);

@@ -18,6 +18,7 @@ param storeCheckoutEnabled bool = false
 param storePublicPreviewEnabled bool = false
 param allAmericansArchiveEnabled bool = false
 param legacyMediaArchiveEnabled bool = false
+param simulateBoosterDelivery bool = false
 param squareEnvironment string = 'Sandbox'
 param squareLocationId string = ''
 param squareWebhookNotificationUrl string = ''
@@ -167,6 +168,10 @@ resource api 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'RegistrationAlerts__Recipients'
           value: empty(registrationAlertRecipientsSecretUri) ? '' : '@Microsoft.KeyVault(SecretUri=${registrationAlertRecipientsSecretUri})'
+        }
+        {
+          name: 'RegistrationTools__SimulateBoosterDelivery'
+          value: string(simulateBoosterDelivery)
         }
         {
           name: 'Store__Enabled'
