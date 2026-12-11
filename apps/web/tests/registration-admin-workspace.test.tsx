@@ -29,15 +29,21 @@ describe("registration staff workspace", () => {
     }} />);
     const nav = markup.match(/<nav[^>]*aria-label="Registration workspace"[\s\S]*?<\/nav>/)?.[0] ?? "";
     expect(nav).toMatch(/<a(?=[^>]*aria-label="Inbox")(?=[^>]*href="\/admin\/registration")[^>]*>/);
-    expect(nav).toMatch(/<a(?=[^>]*aria-label="Member email and AAU tools")(?=[^>]*aria-current="page")[^>]*>/);
+    expect(nav).toMatch(/<a(?=[^>]*aria-label="Member tools")(?=[^>]*aria-current="page")[^>]*>/);
     expect(nav).toContain('href="/admin/registration?view=settings"');
   });
 
-  it("opens the Settings destination with an existing season, without exposing Tools to other staff", () => {
+  it("opens Settings and keeps the roster reachable in Tools without granting email or export permissions", () => {
     const markup = renderToStaticMarkup(<RegistrationWorkspace initial={{ ...overview, seasons: [currentSeason] }} canCloseout={false} startInSettings />);
     expect(markup).toContain("Intake status");
     expect(markup).toMatch(/<button(?=[^>]*aria-label="Season Settings")(?=[^>]*aria-pressed="true")[^>]*>/);
-    expect(markup).not.toContain("Member email and AAU tools");
+    expect(markup).toContain('aria-label="Member tools"');
+    const tools = renderToStaticMarkup(<RegistrationStaffTools initial={{
+      allowed: false, canManage: false, activeYear: 2027, emailEnabled: true, exportEnabled: true
+    }} />);
+    expect(tools).toContain('href="/admin/club-roster"');
+    expect(tools).not.toContain("Preview email and audience");
+    expect(tools).not.toContain("AAU athlete exports");
   });
 
   it("explains when first practice is required without asking for age groups", () => {

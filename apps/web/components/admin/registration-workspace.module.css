@@ -161,7 +161,6 @@
 
 @media (max-width: 639px) {
   .workspace:has(.tabBar) { padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
-  .workspace :is(button, a, input, select):focus-visible { scroll-margin-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
   .tabBar {
     z-index: 21;
     position: fixed;

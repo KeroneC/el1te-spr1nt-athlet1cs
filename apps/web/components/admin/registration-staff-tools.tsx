@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
+import { ChevronRight, Users } from "lucide-react";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { Field, FormNotice, SelectField, TextArea } from "./form-controls";
 import { RegistrationNavigation } from "./registration-navigation";
@@ -69,9 +71,15 @@ export function RegistrationStaffTools({ initial }: { initial: RegistrationStaff
     setFeedback({ message: "Download prepared. Keep the file in approved club storage and delete the local copy when done.", success: true });
   }
 
-  return <><RegistrationNavigation active="tools" showTools={access.allowed || access.canManage} busy={pending} />
+  return <><RegistrationNavigation active="tools" busy={pending} />
   <div className="space-y-4">
     <FormNotice message={feedback?.message ?? null} success={feedback?.success} />
+    <Link href="/admin/club-roster" className="flex min-h-11 items-center gap-3 border border-slate-200 bg-white p-4 sm:p-5">
+      <Users size={22} className="shrink-0 text-track-red" aria-hidden="true" />
+      <span className="min-w-0 flex-1"><strong className="block">Club roster</strong>
+        <span className="block text-sm text-slate-600">See which athletes and guardian contacts are included.</span></span>
+      <ChevronRight size={20} className="shrink-0 text-slate-600" aria-hidden="true" />
+    </Link>
     {access.canManage && <section className={panel} aria-labelledby="registration-team-title">
       <h2 id="registration-team-title" className="text-lg font-black">Registration team access</h2>
       <p>Grant access only to named registration staff. This does not change who may review applications.</p>
@@ -93,10 +101,10 @@ export function RegistrationStaffTools({ initial }: { initial: RegistrationStaff
     {access.allowed && !access.activeYear && <p>No current registration season is available for these tools.</p>}
     {access.allowed && access.activeYear && <>
       <section className={panel} aria-labelledby="registration-email-title">
-        <h2 id="registration-email-title" className="text-lg font-black">Email enrolled parents · {access.activeYear}</h2>
+        <h2 id="registration-email-title" className="text-lg font-black">Email roster families · {access.activeYear}</h2>
         {!access.emailEnabled ? <p>Member email is paused until the club approves the rollout.</p> : <>
-          <p>Club updates only. One message per primary guardian address. Do not include athlete records, payment details, or promotions.</p>
-          <form className="space-y-3" onSubmit={event => {
+          <p>Club updates only. Each eligible guardian address gets one copy, including second guardians listed on the roster. Do not include athlete records, payment details, or promotions.</p>
+          <form method="post" className="space-y-3" onSubmit={event => {
             event.preventDefault();
             void run(async () => {
               setPreview(null); setConfirm(false);

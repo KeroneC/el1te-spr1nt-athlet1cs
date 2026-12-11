@@ -145,7 +145,13 @@ export function StoreProductWizard({
 
   return <div className="space-y-5">
     <FormNotice message={message} success={message?.includes("successfully")} referenceId={referenceId}/>
-    <nav aria-label="Product setup progress" className="overflow-x-auto border border-slate-200 bg-white p-2">
+    <div className="staff-wizard-picker rounded-2xl border border-slate-200 bg-white p-3">
+      <label className="mb-1 block text-sm font-semibold" htmlFor="product-setup-step">Setup step · {step + 1} of {steps.length}</label>
+      <select id="product-setup-step" value={step} onChange={event => setStep(Number(event.target.value))} className="w-full border border-slate-300 px-3">
+        {steps.map((label, index) => <option key={label} value={index}>{label}</option>)}
+      </select>
+    </div>
+    <nav aria-label="Product setup progress" className="staff-wizard-steps overflow-x-auto border border-slate-200 bg-white p-2">
       <ol className="flex min-w-[650px] gap-1">{steps.map((label, index) => <li key={label} className="flex-1">
         <button type="button" onClick={() => setStep(index)} aria-current={step === index ? "step" : undefined}
           className={`flex min-h-12 w-full items-center justify-center gap-2 px-3 text-sm font-black ${step === index ? "bg-track-ink text-white" : index < step ? "bg-emerald-50 text-emerald-900" : "text-slate-500 hover:bg-slate-50"}`}>
@@ -238,8 +244,8 @@ export function StoreProductWizard({
       <div className="border border-slate-200 bg-white p-5 sm:p-6"><p className="text-xs font-black uppercase tracking-[.18em] text-track-red">Customer preview</p>{draft.media[0] ? <img src={draft.media[0].publicUrl} alt="" className="mt-4 aspect-square w-full bg-slate-100 object-contain"/> : <div className="mt-4 grid aspect-square place-items-center bg-slate-100 text-sm text-slate-500">Product image</div>}<h2 className="mt-4 text-2xl font-black">{draft.name || "Product name"}</h2><p className="mt-1 text-xl font-black text-track-red">{price}</p><p className="mt-3 text-sm leading-6 text-slate-600">{draft.shortDescription || "Short product description"}</p></div>
     </section>}
 
-    <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border border-slate-300 bg-white p-3 shadow-lg">
-      <div className="flex gap-2"><Link href="/admin/store/products" className={secondary}><ArrowLeft size={17}/>Products</Link>{step > 0 && <button type="button" onClick={() => setStep(value => value - 1)} className={secondary}>Back</button>}</div>
+    <footer className="staff-wizard-footer sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white p-2 shadow-lg sm:p-3">
+      <div className="flex gap-2"><Link href="/admin/store/products" className={`${secondary} staff-wizard-back`}><ArrowLeft size={17}/>Products</Link>{step > 0 && <button type="button" onClick={() => setStep(value => value - 1)} className={secondary}>Back</button>}</div>
       <div className="flex gap-2">{step < steps.length - 1 && <button type="button" onClick={() => setStep(value => value + 1)} className={secondary}>Next<ArrowRight size={17}/></button>}<button type="button" disabled={saving || !canPublish} onClick={() => void save()} className={primary}>{saving ? <LoaderCircle className="animate-spin" size={18}/> : <Save size={18}/>}Save product</button></div>
     </footer>
   </div>;

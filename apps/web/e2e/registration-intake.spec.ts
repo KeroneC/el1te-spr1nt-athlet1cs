@@ -595,6 +595,7 @@ test("families and staff can complete both registration paths through the browse
         expect.objectContaining({ athleteFirstName: "Jordan", kind: "Application", reason: "Enrolled" }),
         expect.objectContaining({ athleteFirstName: "Morgan", kind: "Returning", reason: "Enrolled" })
       ]) });
+      expect(await page.request.get("/api/admin/club/roster").then(response => response.json())).toMatchObject({ canReviewAnnouncements: false });
       const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
       expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
       const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
@@ -670,6 +671,7 @@ test("families and staff can complete both registration paths through the browse
       const actor = rosterApprovers.find(x => x.name === "E2E Admin");
       expect(actor).toBeDefined();
       expect((await page.request.put("/api/admin/club/approvers", {data:{id:actor!.id,enabled:true}})).ok()).toBe(true);
+      expect(await page.request.get("/api/admin/club/roster").then(response => response.json())).toMatchObject({ canReviewAnnouncements: true });
       const announcements = "/api/admin/club/announcements";
       const draft = "/api/admin/club/announcement-draft";
       const action = "/api/admin/club/announcement-action";

@@ -6,6 +6,5 @@ export default async function RegistrationAdminPage({ searchParams }: { searchPa
   const [overview, user, query] = await Promise.all([
     getAdminList<RegistrationOverview>("/api/admin/registration/seasons"), requireAdminUser(), searchParams
   ]);
-  return <><a href="/admin/club-roster" className="mb-3 inline-flex min-h-11 items-center underline">Club roster and announcements</a>
-    <RegistrationWorkspace initial={overview} canCloseout={user.role === "SuperAdmin"} startInSettings={query.view === "settings"} /></>;
+  return <RegistrationWorkspace initial={overview} canCloseout={user.role === "SuperAdmin"} startInSettings={query.view === "settings"} />;
 }
