@@ -585,7 +585,7 @@ test("families and staff can complete both registration paths through the browse
       await expect(page.getByRole("heading", { name: "Paperwork follow-up for staff" })).toHaveCount(0);
     });
 
-    await test.step("only designated staff can export and an update is queued once for a sibling household", async () => {
+    await test.step("staff email works without the separate AAU export grant", async () => {
       expect((await page.request.post("/api/admin/club/import-preview", { data: { year } })).status()).toBe(404);
       const rosterResponse = await page.request.get("/api/admin/club/roster");
       const rosterBody = await rosterResponse.text();
@@ -596,7 +596,50 @@ test("families and staff can complete both registration paths through the browse
         expect.objectContaining({ athleteFirstName: "Morgan", kind: "Returning", reason: "Enrolled" })
       ]) });
       const email = { subject: "Synthetic schedule update", body: "The practice gate will open at 5." };
-      expect((await page.request.post(adminPath + "/update-preview", { data: email })).status()).toBe(403);
+      const ungranted = await page.request.post(adminPath + "/export-preview", { data: { kind: "AthleticRoster" } });
+      expect(ungranted.status()).toBe(403);
+      const oldPreview = await page.request.post(adminPath + "/update-preview", { data: email });
+      expect(oldPreview.ok(), await oldPreview.text()).toBe(true);
+      const oldId = (await oldPreview.json()).id;
+      const returningQueue = await page.request.post(adminPath + "/queue", { data: { year, kind: "Returning", search: "Morgan" } });
+      expect(returningQueue.ok(), await returningQueue.text()).toBe(true);
+      const [returningMember] = (await returningQueue.json()).items;
+      const setAlternate = (revision: string, secondaryGuardianEmail: string) =>
+        page.request.put(adminPath + "/correction", {
+          data: { id: returningMember.id, revision, action: "guardian", secondaryGuardianEmail, confirmed: true }
+        });
+      const revised = await setAlternate(returningMember.revision, "alternate-staff-test@example.test");
+      expect(revised.ok(), await revised.text()).toBe(true);
+      for (const endpoint of ["/update-email-draft", "/update-send"]) {
+        expect((await page.request.post(adminPath + endpoint, { data: { id: oldId } })).status()).toBe(409);
+      }
+      const restored = await setAlternate((await revised.json()).revision, "");
+      expect(restored.ok(), await restored.text()).toBe(true);
+      const preview = await page.request.post(adminPath + "/update-preview", { data: email });
+      expect(preview.ok(), await preview.text()).toBe(true);
+      const { id, count, canOpenDraft, body } = await preview.json();
+      expect(count).toBe(1);
+      expect(canOpenDraft).toBe(true);
+      expect(body).toContain("El1te Spr1nt Athlet1cs · Current-season club update");
+      const draft = await page.request.post(adminPath + "/update-email-draft", { data: { id } });
+      expect(draft.ok(), await draft.text()).toBe(true);
+      expect(draft.headers()["cache-control"]).toContain("no-store");
+      const mailto = new URL((await draft.json()).mailto);
+      expect(mailto.protocol).toBe("mailto:");
+      expect(mailto.pathname).toBe("");
+      expect(mailto.searchParams.get("cc")).toBeNull();
+      expect(mailto.searchParams.get("to")).toBeNull();
+      expect(mailto.searchParams.get("bcc")).toBe(guardianEmail);
+      expect(mailto.searchParams.get("subject")).toBe(email.subject);
+      expect(mailto.searchParams.get("body")?.replaceAll("\r\n","\n")).toBe(body);
+      expect(await (await page.request.get(adminPath + "/updates")).json()).toEqual([]);
+      const duplicate = await Promise.all([1,2].map(() => page.request.post(adminPath + "/update-send", { data: { id } })));
+      expect(duplicate.map(response => response.status())).toEqual([200,200]);
+      const history = await (await page.request.get(adminPath + "/updates")).json();
+      expect(history).toEqual([expect.objectContaining({id, simulated:1, queued:0, accepted:0, sentBy:"E2E Admin"})]);
+      const files = (await readdir(mailRoot).catch(() => [])).filter(file => file.endsWith(".txt") && !existingMail.has(file));
+      const messages = await Promise.all(files.map(file => readFile(path.join(mailRoot, file), "utf8").catch(() => "")));
+      expect(messages.some(message => message.includes("Subject: Synthetic schedule update"))).toBe(false);
       const team = await (await page.request.get(adminPath + "/tools-team")).json() as { id: string; name: string }[];
       const staff = team.find(person => person.name === "E2E Admin");
       expect(staff).toBeDefined();
@@ -624,22 +667,6 @@ test("families and staff can complete both registration paths through the browse
         const worksheet = (await membership.json()).csv;
         expect(worksheet).toContain(guardianEmail);
         expect(worksheet).not.toContain("Synthetic Emergency Contact");
-        const preview = await page.request.post(adminPath + "/update-preview", { data: email });
-        expect(preview.ok(), await preview.text()).toBe(true);
-        const { id, count } = await preview.json();
-        expect(count).toBe(1);
-        const duplicate = await Promise.all([1, 2].map(() => page.request.post(adminPath + "/update-send", { data: { id } })));
-        expect(duplicate.map(response => response.status())).toEqual([200, 200]);
-        const history = await (await page.request.get(adminPath + "/updates")).json() as
-          { id: string; queued: number; accepted: number; needsReview: number; skipped: number }[];
-        expect(history).toHaveLength(1);
-        expect(history[0].id).toBe(id);
-        expect(history[0].queued + history[0].accepted + history[0].needsReview + history[0].skipped).toBe(1);
-        await expect.poll(async () => {
-          const files = (await readdir(mailRoot).catch(() => [])).filter(file => file.endsWith(".txt") && !existingMail.has(file));
-          const messages = await Promise.all(files.map(file => readFile(path.join(mailRoot, file), "utf8").catch(() => "")));
-          return messages.filter(message => message.includes("Subject: Synthetic schedule update") && message.includes(`To: ${guardianEmail}`)).length;
-        }, { timeout: 25_000 }).toBe(1);
       } finally {
         await grant(false);
       }
@@ -672,6 +699,7 @@ test("families and staff can complete both registration paths through the browse
       ])});
       expect((await booster.request.put(rosterEndpoint, {data:{}})).status()).toBe(404);
       expect((await booster.request.put(adminPath + "/correction", {data:{}})).status()).toBe(403);
+      expect((await booster.request.post(adminPath + "/update-email-draft", {data:{}})).status()).toBe(403);
       await booster.getByRole("link", {name:"Roster",exact:true}).click();
       await expect(booster.getByText(guardianEmail,{exact:true}).first()).toBeVisible();
       await expect(booster.getByRole("button",{name:/save|edit/i})).toHaveCount(0);

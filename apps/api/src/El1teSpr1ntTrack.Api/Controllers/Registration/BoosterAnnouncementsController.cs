@@ -46,6 +46,8 @@ public sealed class BoosterAnnouncementsController(El1teDbContext db, IClock clo
             .Select(x => new
             {
                 x.Id, x.Subject, x.Body, x.SeasonYear, x.BoosterRevision, x.PreviewRecipientCount,
+                recipientSubject = RegistrationToolsRules.EmailSubject(x.Subject, true),
+                recipientBody = RegistrationToolsRules.EmailBody(x.Body, true),
                 previewReady = x.BoosterSubmitted && x.ApprovedAtUtc == null && x.ApprovedRosterRevision != null,
                 x.QueuedAtUtc,
                 sentBy = db.Users.Where(u => u.Id == x.CreatedByUserId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),

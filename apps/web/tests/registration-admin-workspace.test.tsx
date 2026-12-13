@@ -33,7 +33,7 @@ describe("registration staff workspace", () => {
     expect(nav).toContain('href="/admin/registration?view=settings"');
   });
 
-  it("opens Settings and keeps the roster reachable in Tools without granting email or export permissions", () => {
+  it("opens Settings and gives regular admins email tools without granting export permissions", () => {
     const markup = renderToStaticMarkup(<RegistrationWorkspace initial={{ ...overview, seasons: [currentSeason] }} canCloseout={false} startInSettings />);
     expect(markup).toContain("Intake status");
     expect(markup).toMatch(/<button(?=[^>]*aria-label="Season Settings")(?=[^>]*aria-pressed="true")[^>]*>/);
@@ -42,7 +42,7 @@ describe("registration staff workspace", () => {
       allowed: false, canManage: false, activeYear: 2027, emailEnabled: true, exportEnabled: true
     }} />);
     expect(tools).toContain('href="/admin/club-roster"');
-    expect(tools).not.toContain("Preview email and audience");
+    expect(tools).toContain("Preview email and audience");
     expect(tools).not.toContain("AAU athlete exports");
   });
 

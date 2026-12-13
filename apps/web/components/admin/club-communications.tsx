@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Field, FormNotice, TextArea } from "./form-controls";
 
 export type ClubAnnouncement = { id: string; boosterRevision: string; subject: string; body: string; seasonYear: number;
+  recipientSubject?: string; recipientBody?: string;
   previewReady: boolean; queuedAtUtc: string | null; sentBy: string | null;
   previewRecipientCount: number; queued: number; accepted: number; simulated: number; needsReview: number; skipped: number };
 export type ClubWorkspace = { year: number | null; count: number; booster: boolean;
@@ -91,12 +92,13 @@ export function BoosterWorkspace({ data }: {data:ClubWorkspace}) {
           <button className={secondary} type="button" disabled={pending} onClick={() => setCompose(false)}>Cancel</button></div>
       </form>)}
     {data.announcements.map(row => <article key={row.id} className={card}>
-      <h2 ref={focusPreviewId === row.id && row.previewReady ? previewHeading : null} tabIndex={-1} className="break-words font-bold">[El1te Boosters] {row.subject}</h2>
+      <h2 ref={focusPreviewId === row.id && row.previewReady ? previewHeading : null} tabIndex={-1} className="break-words font-bold">{row.recipientSubject ?? `[El1te Boosters] ${row.subject}`}</h2>
       <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
         <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-track-ink">{row.queuedAtUtc ? row.simulated ? "Demo send recorded" : row.queued ? "Sending" : "Processed" : row.previewReady ? "Ready to send" : "Draft"}</span>
         <span>{count(row.previewRecipientCount, "recipient")} · {row.seasonYear}</span>
       </div>
-      <p className="whitespace-pre-wrap break-words">{row.body}</p>
+      {row.previewReady && !row.queuedAtUtc && <p className="text-xs font-semibold text-slate-600">Recipient preview</p>}
+      <p className="whitespace-pre-wrap break-words">{row.recipientBody ?? row.body}</p>
       {row.queuedAtUtc ? <div className="space-y-1 text-sm text-slate-600">
         <p>{row.sentBy?.trim() || "Booster"} · <time dateTime={row.queuedAtUtc}>{new Intl.DateTimeFormat("en-US", { dateStyle:"medium", timeStyle:"short", timeZone:"America/New_York" }).format(new Date(row.queuedAtUtc))} ET</time></p>
         <p>{row.simulated ? `${row.simulated} simulated · No emails delivered` : `${row.queued} pending · ${row.accepted} accepted for delivery · ${row.needsReview} need review · ${row.skipped} skipped`}</p>

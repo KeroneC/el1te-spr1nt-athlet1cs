@@ -58,15 +58,15 @@ public sealed class RegistrationMemberUpdateWorker(
             if (next.IsBoosterAnnouncement)
             {
                 var rosterRevision = next.ApprovedByUserId is null ? season?.RosterRevision ?? Guid.Empty : season?.RosterRevision;
-                canSend = canSend && !configuration.GetValue<bool>(BoosterAnnouncementsController.SimulateDeliveryKey) &&
-                    rosterRevision == next.ApprovedRosterRevision &&
+                canSend = canSend && rosterRevision == next.ApprovedRosterRevision &&
                     await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.Role == UserRole.Booster, token)
                     && (next.ApprovedByUserId is null || await db.Users.AnyAsync(x => x.Id == next.ApprovedByUserId && x.IsActive &&
                         (x.Role == UserRole.SuperAdmin || x.Role == UserRole.Admin) && x.BoosterApprover, token));
             }
-            else canSend = canSend && await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive && x.RegistrationToolsAccess &&
+            else canSend = canSend && await db.Users.AnyAsync(x => x.Id == next.CreatedByUserId && x.IsActive &&
                 (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);
-            canSend = canSend && next.UsesRegistrationRoster && configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey) &&
+            canSend = canSend && !configuration.GetValue<bool>(BoosterAnnouncementsController.SimulateDeliveryKey) &&
+                next.UsesRegistrationRoster && configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey) &&
                 (await RegistrationToolsRules.RosterAudience(db, next.SeasonYear, token))
                 .Contains(next.Recipient, StringComparer.Ordinal);
             var pending = db.RegistrationMemberDeliveries.Where(x => x.Id == next.Id && x.State == RegistrationDeliveryState.Queued);
@@ -87,10 +87,10 @@ public sealed class RegistrationMemberUpdateWorker(
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
-            var body = next.Body + (next.IsBoosterAnnouncement ? "\n\nEl1te Boosters" : "\n\nEl1te Spr1nt Athlet1cs · Current-season club update");
+            var body = RegistrationToolsRules.EmailBody(next.Body, next.IsBoosterAnnouncement);
             var html = "<div style=\"white-space:pre-wrap\">" + HtmlEncoder.Default.Encode(body) + "</div>";
             var sender = scope.ServiceProvider.GetRequiredService<ITransactionalEmailSender>();
-            await sender.SendAsync(new(next.Recipient, next.IsBoosterAnnouncement ? $"[El1te Boosters] {next.Subject}" : next.Subject, body, html), timeout.Token);
+            await sender.SendAsync(new(next.Recipient, RegistrationToolsRules.EmailSubject(next.Subject, next.IsBoosterAnnouncement), body, html), timeout.Token);
             state = RegistrationDeliveryState.Accepted;
         }
         catch (Exception error) when (!token.IsCancellationRequested)
