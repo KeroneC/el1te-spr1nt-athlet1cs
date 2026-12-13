@@ -22,6 +22,10 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     private bool EmailEnabled => configuration.GetValue<bool>(RegistrationToolsRules.EmailEnabledKey) &&
         configuration.GetValue<bool>(RegistrationToolsRules.RosterEmailEnabledKey);
+    private bool Simulated => configuration.GetValue<bool>(BoosterAnnouncementsController.SimulateDeliveryKey);
+    private bool CanUseEmail => EmailEnabled || Simulated;
+    private Task<bool> IsActiveAdmin(CancellationToken token) => db.Users.AsNoTracking().AnyAsync(x =>
+        x.Id == Actor && x.IsActive && (x.Role == UserRole.Admin || x.Role == UserRole.SuperAdmin), token);
     private bool ExportEnabled => configuration.GetValue<bool>(RegistrationToolsRules.ExportEnabledKey);
     private Task<bool> HasAccess(CancellationToken token) => db.Users.AsNoTracking()
         .AnyAsync(x => x.Id == Actor && x.RegistrationToolsAccess, token);
@@ -39,9 +43,9 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
     public async Task<IActionResult> Tools(CancellationToken token)
     {
         var allowed = await HasAccess(token);
-        if (!allowed && !User.IsInRole(nameof(UserRole.SuperAdmin))) return Forbid();
+        if (!await IsActiveAdmin(token)) return Forbid();
         return Ok(new { allowed, canManage = User.IsInRole(nameof(UserRole.SuperAdmin)),
-            emailEnabled = allowed && EmailEnabled, exportEnabled = allowed && ExportEnabled, activeYear = await ActiveYear(token) });
+            emailEnabled = CanUseEmail, simulated = Simulated, exportEnabled = allowed && ExportEnabled, activeYear = await ActiveYear(token) });
     }
 
     [HttpGet("tools-team"), Authorize(Policy = CmsAdminAuthorization.SuperAdminPolicyName)]
@@ -71,7 +75,7 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
     [HttpPost("update-preview")]
     public async Task<IActionResult> PreviewUpdate(PreviewRequest request, CancellationToken token)
     {
-        if (!await HasAccess(token) || !EmailEnabled) return Forbid();
+        if (!CanUseEmail || !await IsActiveAdmin(token)) return Forbid();
         var year = await ActiveYear(token);
         if (year is null) return Conflict(Error("There is no current season for member updates."));
         var subject = request.Subject?.Trim() ?? "";
@@ -83,16 +87,20 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
         if (recipients.Length is 0 or > MaxAudience)
             return Conflict(Error("There are no valid recipients, or the audience exceeds the current sending limit."));
         var update = new RegistrationMemberUpdate { SeasonYear = year.Value, CreatedByUserId = Actor, CreatedAtUtc = clock.UtcNow,
-            Subject = subject, Body = body, UsesRegistrationRoster = true, AudienceDigest = RegistrationToolsRules.AudienceDigest(recipients) };
+            Subject = subject, Body = body, UsesRegistrationRoster = true, PreviewRecipientCount = recipients.Length,
+            AudienceDigest = RegistrationToolsRules.AudienceDigest(recipients) };
         db.RegistrationMemberUpdates.Add(update);
         await db.SaveChangesAsync(token);
-        return Ok(new { update.Id, update.SeasonYear, update.Subject, update.Body, count = recipients.Length });
+        var emailSubject = RegistrationToolsRules.EmailSubject(subject, false);
+        var emailBody = RegistrationToolsRules.EmailBody(body, false);
+        return Ok(new { update.Id, update.SeasonYear, subject = emailSubject, body = emailBody, count = recipients.Length,
+            canOpenDraft = RegistrationToolsRules.EmailClientDraft(emailSubject, emailBody, recipients, Simulated) is not null });
     }
 
     [HttpPost("update-send")]
     public async Task<IActionResult> QueueUpdate(SendRequest request, CancellationToken token)
     {
-        if (!await HasAccess(token) || !EmailEnabled) return Forbid();
+        if (!CanUseEmail || !await IsActiveAdmin(token)) return Forbid();
         var updateYear = await db.RegistrationMemberUpdates.AsNoTracking().Where(x => x.Id == request.Id && x.CreatedByUserId == Actor && !x.IsBoosterAnnouncement)
             .Select(x => (int?)x.SeasonYear).SingleOrDefaultAsync(token);
         if (updateYear is null) return NotFound();
@@ -106,7 +114,7 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
         if (!update.UsesRegistrationRoster) return Conflict(Error("The roster source changed. Preview the update again."));
         var recipients = await RegistrationToolsRules.RosterAudience(db, update.SeasonYear, token);
         if (update.AudienceDigest != RegistrationToolsRules.AudienceDigest(recipients))
-            return Conflict(Error("The enrolled audience changed. Preview the new recipient count before sending."));
+            return Conflict(Error("The roster audience changed. Preview the updated recipient count before sending."));
         var recent = clock.UtcNow.AddMinutes(-5);
         var equivalent = await db.RegistrationMemberUpdates.AsNoTracking().Where(x => x.SeasonYear == update.SeasonYear &&
             x.UsesRegistrationRoster && !x.IsBoosterAnnouncement && x.QueuedAtUtc >= recent && x.AudienceDigest == update.AudienceDigest && x.Subject == update.Subject && x.Body == update.Body)
@@ -115,22 +123,50 @@ public sealed class RegistrationToolsController(El1teDbContext db, IClock clock,
         update.QueuedAtUtc = clock.UtcNow;
         // Delivery IDs are assigned before tracking; explicitly add new rows to the outbox.
         foreach (var email in recipients)
-            db.RegistrationMemberDeliveries.Add(new() { UpdateId = update.Id, Recipient = email });
-        Audit("RegistrationUpdateQueued", update.Id, $"Queued season {update.SeasonYear} update for {recipients.Length} addresses.");
+            db.RegistrationMemberDeliveries.Add(new() { UpdateId = update.Id, Recipient = Simulated ? null : email,
+                State = Simulated ? RegistrationDeliveryState.Simulated : RegistrationDeliveryState.Queued });
+        Audit(Simulated ? "RegistrationUpdateSimulated" : "RegistrationUpdateQueued", update.Id,
+            $"Recorded season {update.SeasonYear} update for {recipients.Length} addresses.");
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return Ok(new { update.Id });
     }
 
+    [HttpPost("update-email-draft")]
+    public async Task<IActionResult> PrepareEmailDraft(SendRequest request, CancellationToken token)
+    {
+        if (!CanUseEmail || !await IsActiveAdmin(token)) return Forbid();
+        var update = await db.RegistrationMemberUpdates.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == request.Id && x.CreatedByUserId == Actor && !x.IsBoosterAnnouncement, token);
+        if (update is null) return NotFound();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
+        if (await RegistrationDatabase.LockSeason(db, update.SeasonYear, token) is null ||
+            await ActiveYear(token) != update.SeasonYear || clock.UtcNow - update.CreatedAtUtc > TimeSpan.FromMinutes(20) ||
+            !update.UsesRegistrationRoster || await db.RegistrationMemberUpdates.AnyAsync(x => x.Id == update.Id && x.QueuedAtUtc != null, token))
+            return Conflict(Error("This preview is no longer current. Preview the message again."));
+        var recipients = await RegistrationToolsRules.RosterAudience(db, update.SeasonYear, token);
+        if (update.AudienceDigest != RegistrationToolsRules.AudienceDigest(recipients))
+            return Conflict(Error("The roster audience changed. Preview the updated recipient count before opening a draft."));
+        var mailto = RegistrationToolsRules.EmailClientDraft(RegistrationToolsRules.EmailSubject(update.Subject, false),
+            RegistrationToolsRules.EmailBody(update.Body, false), recipients, Simulated);
+        if (mailto is null) return Conflict(Error("This draft cannot be opened safely in an email app. Use the portal instead."));
+        Audit("RegistrationEmailDraftPrepared", update.Id, $"Prepared an email-client draft for {recipients.Length} addresses. No send recorded.");
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return Ok(new { mailto });
+    }
+
     [HttpGet("updates")]
     public async Task<IActionResult> Updates(CancellationToken token)
     {
-        if (!await HasAccess(token) || !EmailEnabled) return Forbid();
+        if (!await IsActiveAdmin(token)) return Forbid();
         var year = await ActiveYear(token);
         return Ok(await db.RegistrationMemberUpdates.AsNoTracking().Where(x => x.SeasonYear == year && !x.IsBoosterAnnouncement && x.QueuedAtUtc != null)
             .OrderByDescending(x => x.QueuedAtUtc).Take(15).Select(x => new
             {
                 x.Id, x.Subject, x.QueuedAtUtc,
+                sentBy = db.Users.Where(u => u.Id == x.CreatedByUserId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault(),
+                simulated = x.Deliveries.Count(d => d.State == RegistrationDeliveryState.Simulated),
                 queued = x.Deliveries.Count(d => d.State == RegistrationDeliveryState.Queued || d.State == RegistrationDeliveryState.Sending),
                 accepted = x.Deliveries.Count(d => d.State == RegistrationDeliveryState.Accepted),
                 needsReview = x.Deliveries.Count(d => d.State == RegistrationDeliveryState.NeedsReview),

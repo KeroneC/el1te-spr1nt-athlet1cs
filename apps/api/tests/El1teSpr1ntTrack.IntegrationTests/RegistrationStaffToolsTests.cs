@@ -133,6 +133,46 @@ public sealed class RegistrationStaffToolsTests
     }
 
     [Fact]
+    public async Task RegularAdminCanPreviewEmailWithoutAauGrantButInactiveAndBoosterCannot()
+    {
+        await using var db = Database();
+        var staff = await Seed(db);
+        staff.RegistrationToolsAccess = false;
+        db.Add(Athlete("Fictional", IntakeStatus.Enrolled));
+        await db.SaveChangesAsync(Ct);
+        var controller = Tools(db, staff.Id);
+        var workspace = Body(await controller.Tools(Ct));
+        Assert.True(workspace.GetProperty("emailEnabled").GetBoolean());
+        Assert.False(workspace.GetProperty("exportEnabled").GetBoolean());
+        Assert.IsType<ForbidResult>(await controller.PreviewExport(new(RegistrationExport.AthleticRoster, null), Ct));
+        var preview = Body(await controller.PreviewUpdate(new("A&B", "Test\nmessage"), Ct));
+        Assert.Equal(1, preview.GetProperty("count").GetInt32());
+        Assert.Equal("Test\nmessage\n\nEl1te Spr1nt Athlet1cs · Current-season club update", preview.GetProperty("body").GetString());
+        Assert.DoesNotContain("@example.test", preview.GetRawText());
+        Assert.IsType<ForbidResult>(await Tools(db, staff.Id, false).PrepareEmailDraft(new(Guid.Empty), Ct));
+        staff.IsActive = false;
+        await db.SaveChangesAsync(Ct);
+        Assert.IsType<ForbidResult>(await controller.PreviewUpdate(new("Subject", "Message"), Ct));
+        staff.IsActive = true;
+        staff.Role = UserRole.Booster;
+        await db.SaveChangesAsync(Ct);
+        Assert.IsType<ForbidResult>(await controller.PrepareEmailDraft(new(Guid.Empty), Ct));
+    }
+
+    [Fact]
+    public void EmailClientDraftHasNoToOrCcAndNeverTruncatesOrUsesRealDemoAddresses()
+    {
+        var draft = RegistrationToolsRules.EmailClientDraft("A&B", "First\nSecond", ["parent+one@example.test"], true);
+        Assert.Equal("mailto:?bcc=parent%2Bone%40example.test&subject=A%26B&body=First%0D%0ASecond", draft);
+        Assert.Null(RegistrationToolsRules.EmailClientDraft("Test", "Test", ["parent@real-domain.com"], true));
+        Assert.Null(RegistrationToolsRules.EmailClientDraft("Test", "Test", ["\"one,two\"@example.test"], false));
+        Assert.Null(RegistrationToolsRules.EmailClientDraft("Test", new string('é', 320), ["parent@example.test"], true));
+        Assert.Null(RegistrationToolsRules.EmailClientDraft("Test", "Test", Enumerable.Range(1, 21).Select(i => $"family{i}@example.test").ToArray(), true));
+        Assert.Equal("[El1te Boosters] Notes", RegistrationToolsRules.EmailSubject("Notes", true));
+        Assert.Equal("Message\n\nEl1te Boosters", RegistrationToolsRules.EmailBody("Message", true));
+    }
+
+    [Fact]
     public async Task DashboardSummarizesLatestAvailableSeasonWithoutReturningFamilyData()
     {
         await using var db = Database();
@@ -234,6 +274,9 @@ public sealed class RegistrationStaffToolsTests
         Assert.DoesNotContain("@example.test", response.GetRawText());
         Assert.Empty(db.RegistrationMemberDeliveries);
         staff.RegistrationToolsAccess = false;
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal(2, Body(await Tools(db, staff.Id).PreviewUpdate(preview, Ct)).GetProperty("count").GetInt32());
+        staff.IsActive = false;
         await db.SaveChangesAsync(Ct);
         Assert.IsType<ForbidResult>(await Tools(db, staff.Id).PreviewUpdate(preview, Ct));
     }

@@ -12,6 +12,24 @@ public enum RegistrationExport { AauMembership, AthleticRoster }
 
 public static class RegistrationToolsRules
 {
+    public static string EmailSubject(string subject, bool booster) => booster ? $"[El1te Boosters] {subject}" : subject;
+
+    public static string EmailBody(string body, bool booster) => body +
+        (booster ? "\n\nEl1te Boosters" : "\n\nEl1te Spr1nt Athlet1cs · Current-season club update");
+
+    public static string? EmailClientDraft(string subject, string body, string[] recipients, bool simulated)
+    {
+        // Some mail clients split the decoded BCC field themselves. Leave unusual
+        // quoted mailboxes and list separators to the portal's per-address sender.
+        if (recipients.Length is < 1 or > 20 || recipients.Any(x => x.Any(c => c > 127 || char.IsWhiteSpace(c) || char.IsControl(c) ||
+                c is ',' or ';' or '"' or '\\') || NormalizeEmail(x) is null) ||
+            (simulated && recipients.Any(x => !x.EndsWith(".test", StringComparison.OrdinalIgnoreCase))))
+            return null;
+        var bcc = string.Join(',', recipients.Select(Uri.EscapeDataString));
+        var uri = $"mailto:?bcc={bcc}&subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body.ReplaceLineEndings("\r\n"))}";
+        return uri.Length <= 1800 ? uri : null;
+    }
+
     public const string EmailEnabledKey = "RegistrationTools:EnableMemberEmail";
     public const string RosterEmailEnabledKey = "RegistrationTools:EnableRegistrationRosterEmail";
     public const string ExportEnabledKey = "RegistrationTools:EnableAauExports";
