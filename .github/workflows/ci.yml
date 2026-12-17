@@ -62,7 +62,7 @@ jobs:
         run: dotnet list apps/api/El1teSpr1ntTrack.sln package --vulnerable --include-transitive --no-restore
 
       - name: Install EF Core CLI
-        run: dotnet tool install --global dotnet-ef --version 10.0.9
+        run: dotnet tool install --global dotnet-ef --version 10.0.16
 
       - name: Build Release
         run: dotnet build apps/api/El1teSpr1ntTrack.sln --configuration Release --no-restore
@@ -144,8 +144,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all dependencies
+        run: npm audit --audit-level=low
 
       - name: Lint
         run: npm run lint
@@ -193,7 +193,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       - name: Install EF Core CLI
-        run: dotnet tool install --global dotnet-ef --version 10.0.9
+        run: dotnet tool install --global dotnet-ef --version 10.0.16
 
       - name: Restore backend
         run: dotnet restore apps/api/El1teSpr1ntTrack.sln --configfile NuGet.Config
@@ -290,7 +290,7 @@ jobs:
           fetch-depth: 0
 
       - name: Scan repository with Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
