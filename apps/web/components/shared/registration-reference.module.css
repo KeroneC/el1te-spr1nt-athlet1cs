@@ -1,0 +1,34 @@
+.reference {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  vertical-align: middle;
+}
+.value {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-family: ui-monospace, monospace;
+}
+.copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 24px;
+  min-block-size: 24px;
+  padding-inline: 5px 0;
+  border-radius: 6px;
+  color: inherit;
+}
+.copy:hover { color: var(--color-track-red, #9e2335); }
+.copy[data-copied] { color: #22613e; }
+.feedback { font-size: .75rem; }
+.feedback:not(:empty) { margin-inline-start: .25rem; }
+@media (pointer: coarse) {
+  .copy { inline-size: 44px; min-block-size: 44px; }
+}
+@media print {
+  .copy, .feedback { display: none; }
+}

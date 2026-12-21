@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import type { FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, Pencil } from "lucide-react";
 import { SupportReference } from "@/components/shared/support-reference";
+import { RegistrationReference } from "@/components/shared/registration-reference";
 import { registrationApplicationVersion, type PublicRegistrationSeason, type RegistrationChannel } from "@/lib/registration";
 import { applicationFields, applicationSteps, easternToday, firstIncompleteStep, initialDraft, reviewStep, stepForField, stepFromHash, stepHash, validateStep } from "./starting-line-steps";
 import type { Draft, Errors, Field } from "./starting-line-steps";
@@ -61,13 +62,11 @@ export function RegistrationIntake({ season, channel, kind, intakeClosed = false
   const [closed, setClosed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [outdated, setOutdated] = useState(false);
-  const [copied, setCopied] = useState<"copied" | "manual" | null>(null);
   const last = useRef<Submission | null>(null);
   const locked = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
-  const referenceRef = useRef<HTMLElement>(null);
   const [today] = useState(easternToday);
   const blocked = closed || (intakeClosed && !uncertain);
   const statusHref = channel === "direct" ? "/registration" : `/registration?src=${channel}`;
@@ -133,19 +132,8 @@ export function RegistrationIntake({ season, channel, kind, intakeClosed = false
       window.requestAnimationFrame(() => noticeRef.current?.focus());
     }
   }
-  async function copyReference() {
-    try { await navigator.clipboard.writeText(reference); setCopied("copied"); }
-    catch {
-      const value = referenceRef.current, selection = window.getSelection();
-      if (value && selection) {
-        const range = document.createRange(); range.selectNodeContents(value);
-        selection.removeAllRanges(); selection.addRange(range);
-      }
-      setCopied("manual");
-    }
-  }
   function startAnother() {
-    setDraft(initialDraft(application)); setEdit(null); setReference(""); setCopied(null); setMessage(""); setErrors({}); setSupport(null);
+    setDraft(initialDraft(application)); setEdit(null); setReference(""); setMessage(""); setErrors({}); setSupport(null);
     if (application) { waitingForFocus.current = "athleteFirstName"; go(0, true); }
     window.requestAnimationFrame(() => focusField(application ? "athleteFirstName" : "guardianEmail"));
   }
@@ -201,13 +189,9 @@ export function RegistrationIntake({ season, channel, kind, intakeClosed = false
       <h1>{application ? "Application received" : "Check-in received"}</h1>
     </div>
     <div className={styles.referenceCard}>
-      <div>
-        <p>Save your reference</p>
-        <strong ref={referenceRef}>{reference}</strong>
-      </div>
-      <button type="button" className={styles.next} onClick={() => void copyReference()}>Copy reference</button>
+      <p>Save your reference</p>
+      <RegistrationReference value={reference} />
     </div>
-    <p aria-live="polite" className={styles.copyFeedback}>{copied === "copied" ? "Reference copied." : copied === "manual" ? "Copy the reference above manually." : ""}</p>
     <section className={styles.receiptNext}>
       <h2>What happens next</h2>
       {application ? <p>The club will follow up with a text, phone call or email.</p> : <>

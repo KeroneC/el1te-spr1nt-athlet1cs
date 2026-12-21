@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { useRouter } from "next/navigation";
+import { RegistrationReference } from "@/components/shared/registration-reference";
 import { Field, FormNotice, TextArea } from "./form-controls";
 
 export type ClubAnnouncement = { id: string; boosterRevision: string; subject: string; body: string; seasonYear: number;
@@ -152,7 +153,7 @@ export function ClubRosterWorkspace({ data }: {data:ClubRoster}) {
       {!data.total && <p>No athletes qualify for this season yet.</p>}
       <ul aria-label="Roster athletes">{data.athletes.map(athlete => <li key={athlete.id} className="space-y-1 border-t border-slate-200 py-3">
         <p className="break-words font-semibold">{athlete.athleteFirstName} {athlete.athleteLastName}</p>
-        <p>{athlete.reason} · {athlete.kind === "Returning" ? "Returning check-in" : "New application"} · {athlete.receiptReference}</p>
+        <p>{athlete.reason} · {athlete.kind === "Returning" ? "Returning check-in" : "New application"} · <RegistrationReference value={athlete.receiptReference} /></p>
         <p className="text-sm text-slate-600">Primary: {athlete.primary} · Second guardian: {athlete.secondary}</p>
       </li>)}</ul>
       <p className="text-sm"><Link href="/admin/registration" className="font-semibold underline underline-offset-2">Open registration</Link> to edit a record.</p>
