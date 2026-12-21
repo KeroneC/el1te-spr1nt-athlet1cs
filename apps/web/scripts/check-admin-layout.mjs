@@ -68,7 +68,16 @@ try {
         if (url === "/admin/password-reset") await page.getByRole("link", {name:"Return to sign in"}).waitFor();
         await screenshot("");
         if(url==="/admin/registration") {
+          await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+            writeText:async value=>{ document.documentElement.dataset.testClipboard=value; }
+          }}));
           await page.getByRole("button",{name:"Review Jordan",exact:true}).click();
+          await page.getByRole("button",{name:"Copy reference",exact:true}).click();
+          assert.equal(await page.locator("html").getAttribute("data-test-clipboard"),"EL-EXAMPLE");
+          const code = await page.getByText("EL-EXAMPLE",{exact:true}).boundingBox();
+          const copy = await page.getByRole("button",{name:"Copy reference",exact:true}).boundingBox();
+          assert(code && copy && Math.abs(code.y+code.height/2-copy.y-copy.height/2) < 2 && copy.x-code.x-code.width < 8,
+            "The reference and copy icon should sit together on one line");
           const actions = page.getByRole("group",{name:"Contact parent or guardian"});
           const call = await actions.getByRole("link",{name:"Call"}).boundingBox({timeout:10000});
           const text = await actions.getByRole("link",{name:"Text"}).boundingBox();
@@ -80,6 +89,8 @@ try {
           await page.getByRole("button",{name:"Review Jordan",exact:true}).waitFor();
           await page.getByRole("button",{name:"Returning Check-Ins",exact:true}).click();
           await page.getByRole("button",{name:"Review Morgan",exact:true}).click();
+          await page.getByRole("button",{name:"Copy reference",exact:true}).click();
+          assert.equal(await page.locator("html").getAttribute("data-test-clipboard"),"EL-RETURNING");
           await page.getByText("Add or edit second guardian email").click();
           await page.getByLabel("Second guardian email",{exact:true}).waitFor();
           const saveGuardian = page.getByRole("button",{name:"Save second guardian email"});

@@ -118,7 +118,7 @@
 .empty { padding: 1rem; border-radius: 1rem; color: var(--workspace-muted); background: var(--workspace-surface); font-size: .92rem; }
 .back { display: inline-flex; align-items: center; min-height: 44px; gap: .2rem; color: var(--workspace-accent); font-weight: 650; }
 .reviewTitle { scroll-margin-top: 4.5rem; overflow-wrap: anywhere; font-size: 1.5rem; font-weight: 730; line-height: 1.15; }
-.reviewTitle span { display: block; font-size: .82rem; color: var(--workspace-muted); font-weight: 500; margin-top: .3rem; }
+.reviewReference { font-size: .82rem; color: var(--workspace-muted); font-weight: 500; }
 .contact { display: grid; align-items: center; gap: .5rem; padding: .65rem; background: #f5f5f7; border-radius: .95rem; overflow-wrap: anywhere; }
 .contactActions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .contactActions a { flex: 1; white-space: nowrap; }

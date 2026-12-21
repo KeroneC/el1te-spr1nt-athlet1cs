@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Archive, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Mail, MessageSquare, Phone, Search, SlidersHorizontal } from "lucide-react";
 import { RegistrationNavigation } from "./registration-navigation";
+import { RegistrationReference } from "@/components/shared/registration-reference";
 import { AdminApiError } from "@/lib/admin/api-error";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
 import { validSupportReference } from "@/lib/observability/support-reference";
@@ -500,9 +501,13 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
     </> : detail && draft ? <section key={detail.id} className={`${panel} ${styles.appear}`}>
       {!hasHeaderBack && <button type="button" className={styles.back} disabled={Boolean(pending)} onClick={backToQueue}>
         <ChevronLeft size={19} aria-hidden="true" />Back to queue</button>}
-      <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)} <span>· {detail.receiptReference}</span></h2>
+      <div>
+        <h2 ref={heading} tabIndex={-1} className={styles.reviewTitle}>{applicationReviewName(detail)}</h2>
+        <div className={styles.reviewReference}><RegistrationReference key={detail.receiptReference} value={detail.receiptReference} /></div>
+      </div>
       <div className={styles.activity}>
-        {detail.duplicateOfId ? <strong>Duplicate · kept record: {detail.duplicateOfReference ?? "unavailable"}</strong> : <RecordBadges record={detail} />}
+        {detail.duplicateOfId ? <strong>Duplicate · kept record: {detail.duplicateOfReference
+          ? <RegistrationReference key={detail.duplicateOfReference} value={detail.duplicateOfReference} /> : "unavailable"}</strong> : <RecordBadges record={detail} />}
         <span>{activityNote(detail, detail.history[0])}</span>
       </div>
       <div className={styles.contact}>
@@ -605,7 +610,7 @@ export function RegistrationWorkspace({ initial, canCloseout, startInSettings = 
       {detail.kind === "Application" && current && ["Offered", "PaperworkReceived", "Enrolled"].includes(detail.status) && <aside className="space-y-1 border border-slate-200 bg-slate-50 p-3 text-sm">
         <h3 className="font-bold">Paperwork follow-up for staff</h3>
         <p className="break-words">{current.paperworkHandoff}</p>
-        <p className="break-words">Staff contact: {current.paperworkEmail} · Reference: {detail.receiptReference}</p>
+        <p className="break-words">Staff contact: {current.paperworkEmail} · Reference: <RegistrationReference value={detail.receiptReference} /></p>
         <p>Photo consent is optional and does not affect enrollment.</p>
         <button className={secondary} type="button" onClick={() => window.print()}>Print registration summary for signature</button>
         <RegistrationSigningCopy detail={detail} year={detail.seasonYear} />

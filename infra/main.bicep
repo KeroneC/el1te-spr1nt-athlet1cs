@@ -8,6 +8,9 @@ param environmentName string
 @description('Allow Booster send rehearsals with no outbound mail, on demo only.')
 param demoBoosterEmailSimulation bool = false
 
+@description('Preserve the approved live roster email rollout on production only.')
+param productionRosterEmailEnabled bool = false
+
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
@@ -261,6 +264,7 @@ module api 'modules/api-app.bicep' = {
     allAmericansArchiveEnabled: allAmericansArchiveEnabled
     legacyMediaArchiveEnabled: environmentName == 'demo' && legacyMediaArchiveEnabled
     simulateBoosterDelivery: environmentName == 'demo' && demoBoosterEmailSimulation
+    rosterEmailEnabled: environmentName == 'production' && productionRosterEmailEnabled
     squareEnvironment: squareEnvironment
     squareLocationId: squareLocationId
     squareWebhookNotificationUrl: squareWebhookNotificationUrl

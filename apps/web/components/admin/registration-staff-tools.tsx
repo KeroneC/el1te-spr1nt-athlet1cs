@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Mail, Users } from "lucide-react";
 import { redirectForAdminResponse } from "@/lib/admin/client-response";
+import { RegistrationReference } from "@/components/shared/registration-reference";
 import { Field, FormNotice, SelectField, TextArea } from "./form-controls";
 import { RegistrationNavigation } from "./registration-navigation";
 
@@ -184,16 +185,19 @@ export function RegistrationStaffTools({ initial }: { initial: RegistrationStaff
           {rows && <>
             <p role="status">{rows.filter(row => row.missing.length === 0).length} ready · {rows.filter(row => row.missing.length > 0).length} need attention · {selected.length} selected</p>
             <ul className="space-y-2">{rows.map(row => <li key={row.id} className="border-t border-slate-200 pt-2">
-              <label className="flex min-h-11 min-w-0 items-start gap-2">
+              <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2">
+              <label className="flex min-w-0 items-center gap-2">
                 <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={selected.includes(row.id)}
                   disabled={pending || Boolean(row.missing.length) || (!selected.includes(row.id) && selected.length >= maxSelection)}
                   onChange={event => {
                     const checked = event.target.checked; setAuthorized(false);
                     setSelected(previous => checked ? [...previous, row.id] : previous.filter(id => id !== row.id));
                   }} />
-                <span className="min-w-0 break-words"><strong>{row.name.trim()}</strong> · {row.receiptReference}
-                  {!!row.missing.length && <span className="block text-sm">Check: {row.missing.join(", ")}</span>}</span>
+                <strong className="min-w-0 break-words">{row.name.trim()}</strong>
               </label>
+                <RegistrationReference value={row.receiptReference} />
+              </div>
+              {!!row.missing.length && <p className="text-sm">Check: {row.missing.join(", ")}</p>}
             </li>)}</ul>
             {selected.length > 0 && <label className="flex min-h-11 items-start gap-2"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0"
               checked={authorized} disabled={pending} onChange={event => setAuthorized(event.target.checked)} />

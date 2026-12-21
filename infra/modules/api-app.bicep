@@ -19,6 +19,7 @@ param storePublicPreviewEnabled bool = false
 param allAmericansArchiveEnabled bool = false
 param legacyMediaArchiveEnabled bool = false
 param simulateBoosterDelivery bool = false
+param rosterEmailEnabled bool = false
 param squareEnvironment string = 'Sandbox'
 param squareLocationId string = ''
 param squareWebhookNotificationUrl string = ''
@@ -172,6 +173,14 @@ resource api 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'RegistrationTools__SimulateBoosterDelivery'
           value: string(simulateBoosterDelivery)
+        }
+        {
+          name: 'RegistrationTools__EnableMemberEmail'
+          value: string(rosterEmailEnabled)
+        }
+        {
+          name: 'RegistrationTools__EnableRegistrationRosterEmail'
+          value: string(rosterEmailEnabled)
         }
         {
           name: 'Store__Enabled'

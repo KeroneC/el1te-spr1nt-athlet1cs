@@ -120,8 +120,9 @@ test("families and staff can complete both registration paths through the browse
   await family.addInitScript(() => {
     let copied = false;
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
-      writeText: async () => {
+      writeText: async (value: string) => {
         if (copied) throw new Error("Synthetic clipboard denial");
+        document.documentElement.dataset.testClipboard = value;
         copied = true;
       }
     } });
@@ -330,6 +331,7 @@ test("families and staff can complete both registration paths through the browse
       await expect(application.getByText("Synthetic Emergency Contact", { exact: true })).toHaveCount(0);
       await application.getByRole("button", { name: "Copy reference" }).click();
       await expect(application.getByText("Reference copied.", { exact: true })).toBeVisible();
+      await expect(publicPage.locator("html")).toHaveAttribute("data-test-clipboard", appReference);
       await checkLayout(publicPage, application.getByRole("heading", { name: "Application received" }));
       await application.getByRole("button", { name: "Apply for another athlete" }).click();
       await expect(form.getByLabel("Athlete’s legal first name")).toBeFocused();
@@ -348,6 +350,7 @@ test("families and staff can complete both registration paths through the browse
       expect(await returning.getByText(referencePattern).innerText()).toMatch(referencePattern);
       await returning.getByRole("button", { name: "Copy reference" }).click();
       await expect(returning.getByText("Copy the reference above manually.", { exact: true })).toBeVisible();
+      expect(await publicPage.evaluate(() => window.getSelection()?.toString())).toMatch(referencePattern);
       await publicPage.unroute("**" + submitPath);
 
       // The original save, exact retry and returning check-in above must produce
@@ -490,7 +493,13 @@ test("families and staff can complete both registration paths through the browse
       const transfer = page.getByLabel("Transfer review", { exact: true });
       const photoConsent = page.getByLabel("Optional photo consent", { exact: true });
       const ready = page.getByRole("checkbox", { name: "Competition-ready" });
-      await expect(page.getByRole("heading", { name: new RegExp("Jordan.*" + appReference) })).toBeFocused();
+      await expect(page.getByRole("heading", { name: /^Jordan/ })).toBeFocused();
+      await expect(page.locator("code").filter({ hasText: appReference })).toBeVisible();
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        writeText: async (value: string) => { document.documentElement.dataset.testClipboard = value; }
+      } }));
+      await page.getByRole("button", { name: "Copy reference", exact: true }).first().click();
+      await expect(page.locator("html")).toHaveAttribute("data-test-clipboard", appReference);
       await expect(page.getByText("Synthetic School District", { exact: true })).toBeHidden();
       await page.getByText("Application details", { exact: true }).click();
       await expect(page.getByText("Synthetic School District", { exact: true })).toBeVisible();
@@ -567,6 +576,9 @@ test("families and staff can complete both registration paths through the browse
       await headerBack.click();
       await page.getByRole("button", { name: "Returning Check-Ins", exact: true }).click();
       await page.getByRole("button", { name: "Review Morgan" }).click();
+      const returningReference = await page.locator("code").filter({ hasText: referencePattern }).first().innerText();
+      await page.getByRole("button", { name: "Copy reference", exact: true }).first().click();
+      await expect(page.locator("html")).toHaveAttribute("data-test-clipboard", returningReference);
       const returningStatus = page.getByLabel("Status", { exact: true });
       await returningStatus.selectOption("Offered");
       await saveReview(page);
